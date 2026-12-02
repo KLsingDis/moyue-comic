@@ -12,10 +12,12 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.moyue.comic.data.Analytics
 import com.moyue.comic.data.ArchiveException
+import com.moyue.comic.data.BookmarkStore
 import com.moyue.comic.data.PageImage
 import com.moyue.comic.data.PageSource
 import com.moyue.comic.data.PageSources
@@ -66,6 +68,7 @@ class ReaderActivity : AppCompatActivity() {
     private var panOffsetY = 0
     private var panMaxY = 0
     private var panTouchY = 0f
+    private var panTouchX = 0f
     private var panStartOffset = 0
     private var panned = false
 
@@ -345,7 +348,7 @@ class ReaderActivity : AppCompatActivity() {
         }
 
         val box = pageBox()
-        val crop = Prefs.autoCrop(this)
+        val crop = Prefs.cropLevel(this)
         val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
         val target = index   // 快速连点翻页时，只认最后一次请求
         renderSig = renderSignature(box, crop, fitWidth)
@@ -427,8 +430,8 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     /** 画质相关设置的签名：任何一项变了都要重渲染当前页 */
-    private fun renderSignature(box: IntArray, crop: Boolean, fitWidth: Boolean): String =
-        "${box[0]}x${box[1]}|$crop|$fitWidth"
+    private fun renderSignature(box: IntArray, crop: PixelMath.CropLevel, fitWidth: Boolean): String =
+        "${box[0]}x${box[1]}|${crop.code}|$fitWidth"
 
     /**
      * 预取下一页。
@@ -444,7 +447,7 @@ class ReaderActivity : AppCompatActivity() {
         prefetchJob?.cancel()
         val box = pageBox()
         if (box[0] <= 0 || box[1] <= 0) return
-        val crop = Prefs.autoCrop(this)
+        val crop = Prefs.cropLevel(this)
         val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
         val sig = renderSignature(box, crop, fitWidth)
 
@@ -498,20 +501,40 @@ class ReaderActivity : AppCompatActivity() {
      * 三段点击区的手势处理。
      *
      * 适应宽度模式下页面比屏幕高，需要上下拖动；但只要指移动超过阈值就
-     * 判定为拖动，**不再触发点击**，否则想往上拖一点就会翻页。
+     * 判定为拖动或者长按，**不再触发点击**，否则想往上拖一点就会翻页。
+     *
+     * 长按（按住 550ms 不动）弹页面菜单：跳页 / 书签 / 标记已读 / 画质 / 退出。
+     * 用「按下起计时、移动或抬起取消」的方式判定，而不是 setOnLongClickListener ——
+     * 后者与这里自己消费 ACTION_DOWN 的触摸协议冲突，两者只能活一个。
      */
     private fun installZone(v: View, onClick: () -> Unit) {
+        var hold: Runnable? = null
+        val cancelHold = {
+            hold?.let { v.removeCallbacks(it) }
+            hold = null
+        }
         // 必须消费 ACTION_DOWN（返回 true），否则后续 MOVE/UP 根本不会送到这个 View，
         // 拖动就永远接不到；点击改为在 UP 里自己判定。
         v.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     panTouchY = ev.y
+                    panTouchX = ev.x
                     panStartOffset = panOffsetY
                     panned = false
+                    val r = Runnable {
+                        hold = null
+                        panned = true      // 长按已生效，抬起时别再多翻一页
+                        showPageMenu()
+                    }
+                    hold = r
+                    v.postDelayed(r, 550)
                     true
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
+                    val moved = kotlin.math.abs(ev.y - panTouchY) > dp(8) ||
+                        kotlin.math.abs(ev.x - panTouchX) > dp(8)
+                    if (moved) cancelHold()
                     if (panMaxY <= 0) return@setOnTouchListener true
                     val dy = (panTouchY - ev.y).toInt()
                     if (!panned && kotlin.math.abs(dy) < dp(6)) return@setOnTouchListener true
@@ -524,13 +547,120 @@ class ReaderActivity : AppCompatActivity() {
                     true
                 }
                 android.view.MotionEvent.ACTION_UP -> {
+                    cancelHold()
                     if (!panned) onClick()
                     true
                 }
-                android.view.MotionEvent.ACTION_CANCEL -> true
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    cancelHold()
+                    true
+                }
                 else -> true
             }
         }
+    }
+
+    /**
+     * 长按菜单。所有项都是「当前这一页」能立刻做的事，不放需要另开页面的深层设置：
+     * 墨水屏上一次菜单刷新要一两秒，层级越深越难用。
+     */
+    private fun showPageMenu() {
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+
+        labels.add(getString(com.moyue.comic.R.string.reader_menu_jump))
+        actions.add { showJumpDialog() }
+
+        val marks = BookmarkStore.list(this, series.packageId, series.seriesId)
+        val page = index + 1
+        val bookmarked = marks.contains(page)
+        labels.add(getString(
+            if (bookmarked) com.moyue.comic.R.string.reader_menu_unbookmark
+            else com.moyue.comic.R.string.reader_menu_bookmark
+        ))
+        actions.add {
+            val on = BookmarkStore.toggle(this, series.packageId, series.seriesId, page)
+            toast(getString(
+                if (on) com.moyue.comic.R.string.reader_bookmark_added
+                else com.moyue.comic.R.string.reader_bookmark_removed
+            ))
+        }
+        if (marks.isNotEmpty()) {
+            labels.add(getString(com.moyue.comic.R.string.reader_menu_bookmarks, marks.size))
+            actions.add { showBookmarks(marks) }
+        }
+
+        labels.add(getString(com.moyue.comic.R.string.reader_menu_mark_read))
+        actions.add {
+            index = total - 1
+            panOffsetY = 0
+            saveProgress(true)
+            render()
+            toast(getString(com.moyue.comic.R.string.reader_marked_read))
+        }
+
+        labels.add(getString(com.moyue.comic.R.string.reader_menu_quality))
+        actions.add { startActivity(Intent(this, SettingsActivity::class.java)) }
+
+        labels.add(getString(com.moyue.comic.R.string.reader_menu_toggle_bar))
+        actions.add { toggleBar() }
+
+        labels.add(getString(com.moyue.comic.R.string.reader_menu_exit))
+        actions.add {
+            saveProgress(true)
+            finish()
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(getString(com.moyue.comic.R.string.reader_page, index + 1, total))
+            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
+            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+            .show()
+        Analytics.log(this, "reader_menu", "index" to index + 1, "fmt" to series.format)
+    }
+
+    /** 跳页：直接输页码，比拖动滑块准且快（墨水屏上滑块尤其难对准） */
+    private fun showJumpDialog() {
+        val input = android.widget.EditText(this)
+        input.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        input.hint = getString(com.moyue.comic.R.string.reader_jump_hint, total)
+        input.setText((index + 1).toString())
+        input.setSelection(input.text.length)
+        input.setPadding(dp(12), dp(10), dp(12), dp(10))
+
+        AlertDialog.Builder(this)
+            .setTitle(com.moyue.comic.R.string.reader_menu_jump)
+            .setView(input)
+            .setPositiveButton(com.moyue.comic.R.string.ok) { _, _ ->
+                val n = input.text.toString().trim().toIntOrNull() ?: return@setPositiveButton
+                val target = (n - 1).coerceIn(0, total - 1)
+                if (target == index) return@setPositiveButton
+                index = target
+                panOffsetY = 0
+                flips++
+                render()
+            }
+            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+            .show()
+    }
+
+    /** 书签列表：点一条跳过去 */
+    private fun showBookmarks(marks: List<Int>) {
+        val labels = marks.map { getString(com.moyue.comic.R.string.reader_page, it, total) }
+            .toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(com.moyue.comic.R.string.reader_menu_bookmarks_title)
+            .setItems(labels) { _, which ->
+                index = (marks[which] - 1).coerceIn(0, total - 1)
+                panOffsetY = 0
+                render()
+            }
+            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+            .show()
+    }
+
+    private fun toast(msg: String) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /**
@@ -586,7 +716,7 @@ class ReaderActivity : AppCompatActivity() {
         // 从设置页回来：画质开关/缩放档位可能变了，重渲染一页即可看到效果
         if (::pageArea.isInitialized && ::series.isInitialized && source != null) {
             val box = pageBox()
-            val sig = renderSignature(box, Prefs.autoCrop(this), Prefs.fitMode(this) == Prefs.FIT_WIDTH)
+            val sig = renderSignature(box, Prefs.cropLevel(this), Prefs.fitMode(this) == Prefs.FIT_WIDTH)
             if (sig != renderSig) {
                 // 画质/适配方式变了，预取的那张是按旧参数做的，留着会串味
                 PageImage.recycleQuietly(prefetched?.bitmap)

@@ -5,6 +5,7 @@ import com.moyue.comic.model.SplitMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -214,34 +215,47 @@ class ArchiveSplitTest {
     }
 
     @Test
-    fun needsTreeEntry_onlyForCollections() {
+    fun directReadTarget_onlyForSingleWork() {
         val single = makeZip("单行本.zip", pages("", 6))
-        assertFalse(
-            "单行本必须直接开读，不能跳文件树",
-            ArchiveEngine.needsTreeEntry(single)
+        val singleSeries = ArchiveEngine.openSeries(single, true, "normal")
+        assertEquals(
+            "单行本必须直接开读",
+            singleSeries.first().seriesId,
+            ArchiveEngine.directReadTarget(singleSeries)?.seriesId
         )
 
         val collection = makeZip("两卷合集.zip", pages("第一卷/", 4) + pages("第二卷/", 4))
-        assertTrue(
-            "拆得出多个作品就值得进文件树",
-            ArchiveEngine.needsTreeEntry(collection)
+        val many = ArchiveEngine.openSeries(collection, true, "normal")
+        assertEquals(2, many.size)
+        assertNull(
+            "拆出多个作品就不能直读，要进作品网格",
+            ArchiveEngine.directReadTarget(many)
         )
 
-        // 扫描阶段已算好系列时走同一结论（省一次开包）
-        val known = ArchiveEngine.openSeries(collection, true, "normal")
-        assertTrue(ArchiveEngine.needsTreeEntry(collection, known))
-
-        // 不支持整包拆分的包里还套着子包：也必须进树，否则里层内容没入口
-        val nestedOnly = makeZip("包中包.zip", listOf("第1卷.zip" to img(1)))
-        assertTrue(ArchiveEngine.needsTreeEntry(nestedOnly))
+        assertNull("空列表没有可直读目标", ArchiveEngine.directReadTarget(emptyList()))
     }
 
     @Test
-    fun needsTreeEntry_neverForPdf() {
-        // PDF 是单条目结构，永远直读（hasInnerArchives 对 pdf 恒 false）
-        val pdf = File(tmp.root, "单本.pdf")
-        pdf.writeBytes(ByteArray(8))
-        assertFalse(ArchiveEngine.needsTreeEntry(pdf))
+    fun innerArchives_listsNestedPackagesWithNames() {
+        val nested = makeZip("包中包.zip", listOf(
+            "第1卷.zip" to img(1),
+            "第2卷.cbz" to img(2),
+            "说明.txt" to img(3)
+        ))
+        val inner = ArchiveEngine.innerArchives(nested, "zip")
+        assertEquals("说明.txt 不是可读包，不能进卡片", 2, inner.size)
+        assertEquals(listOf("第1卷.zip", "第2卷.cbz"), inner.map { it.name })
+        assertTrue("ZIP 条目大小应从中央目录读到", inner.all { it.size > 0 })
+
+        // 自然排序：第10卷要排在第9卷之后，不能按字典序排到第1卷后面
+        val numbered = makeZip("编号.zip", (1..12).map { "第${it}卷.zip" to img(it) })
+        assertEquals(
+            (1..12).map { "第${it}卷.zip" },
+            ArchiveEngine.innerArchives(numbered, "zip").map { it.name }
+        )
+
+        val plain = makeZip("单行本.zip", pages("", 5))
+        assertTrue("纯图片包没有内层包", ArchiveEngine.innerArchives(plain, "zip").isEmpty())
     }
 
     @Test

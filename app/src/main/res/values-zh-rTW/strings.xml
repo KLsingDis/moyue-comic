@@ -37,6 +37,23 @@
     <string name="library_progress_pages">讀到 %1$d/%2$d 頁</string>
     <string name="library_page_count">%1$d 頁</string>
     <string name="library_page_count_multi">%1$d 頁 · 共 %2$d 部同包</string>
+    <string name="library_scanning">正在掃描書架…</string>
+    <string name="shelf_menu_continue">繼續閱讀</string>
+    <string name="shelf_menu_start">開始閱讀</string>
+    <string name="shelf_menu_restart">從頭閱讀</string>
+    <string name="shelf_menu_reset">重設進度</string>
+    <string name="shelf_menu_detail">作品詳情</string>
+    <string name="shelf_menu_import">立即匯入</string>
+    <string name="shelf_menu_pin">固定置頂</string>
+    <string name="shelf_menu_unpin">取消置頂</string>
+    <string name="shelf_menu_remove">從書架移除</string>
+    <string name="shelf_pinned_badge">置頂</string>
+    <string name="shelf_pinned_on">已固定置頂</string>
+    <string name="shelf_pinned_off">已取消置頂</string>
+    <string name="shelf_reset_done">進度已重設</string>
+    <string name="shelf_remove_title">從書架移除</string>
+    <string name="shelf_remove_msg">將《%1$s》從書架移除？磁碟上的檔案不會被刪除。</string>
+    <string name="shelf_remove_done">已從書架移除</string>
 
     <!-- 瀏覽 -->
     <string name="browse_saf_root">已授權目錄</string>
@@ -51,7 +68,7 @@
     <string name="series_saf_archive">已授權目錄內的壓縮檔</string>
     <string name="series_other_works">同包其他作品</string>
     <string name="series_no_other_works">該包內暫無其他作品</string>
-    <string name="series_open_tree">進入包內檔案樹</string>
+    <string name="series_open_grid">換個作品</string>
     <string name="series_start_reading">開始閱讀</string>
     <string name="series_continue_reading">繼續閱讀</string>
     <string name="series_not_started">尚未開始</string>
@@ -64,14 +81,30 @@
     <string name="reader_page">第 %1$d / %2$d 頁</string>
     <string name="reader_solid_hint">固實壓縮檔，正在重新定位（約 3–8 秒）</string>
     <string name="reader_stream_hint">按需解碼：僅載入目前頁與後 2 頁</string>
+    <string name="reader_menu_jump">跳頁</string>
+    <string name="reader_menu_bookmark">加入書籤</string>
+    <string name="reader_menu_unbookmark">移除書籤</string>
+    <string name="reader_menu_bookmarks">書籤（%1$d）</string>
+    <string name="reader_menu_bookmarks_title">書籤</string>
+    <string name="reader_menu_mark_read">標記已讀</string>
+    <string name="reader_menu_quality">閱讀畫質</string>
+    <string name="reader_menu_toggle_bar">顯示/隱藏工具列</string>
+    <string name="reader_menu_exit">離開閱讀</string>
+    <string name="reader_jump_hint">1 – %1$d</string>
+    <string name="reader_bookmark_added">已加入書籤</string>
+    <string name="reader_bookmark_removed">已移除書籤</string>
+    <string name="reader_marked_read">已標記為已讀</string>
 
-    <!-- 包內檔案樹 -->
-    <string name="tree_title">包內檔案</string>
-    <string name="tree_switch_to_series">切到作品檢視</string>
-    <string name="tree_folder">資料夾</string>
-    <string name="tree_pages">%1$d 頁</string>
-    <string name="tree_read_badge">已讀</string>
-    <string name="tree_solid_suffix">   · 固實檔：跳頁需循序解壓</string>
+    <!-- 作品網格 -->
+    <string name="works_title">包內作品</string>
+    <string name="works_scanning">正在掃描壓縮檔…</string>
+    <string name="works_count">共 %1$d 部</string>
+    <string name="works_badge_inner">包中包</string>
+    <string name="works_inner_size">包中包 · %1$d MB</string>
+    <string name="works_extracting">正在解出 %1$s…</string>
+    <string name="works_extract_failed">解出 %1$s 失敗</string>
+    <string name="works_inner_too_large_title">壓縮檔過大</string>
+    <string name="works_inner_too_large">「%1$s」太大，無法自動解出。請先在電腦上解壓，再單獨開啟它。</string>
 
     <!-- 設定 -->
     <string name="settings_title">設定</string>
@@ -83,8 +116,6 @@
     <string name="settings_language_ja">日本語</string>
     <string name="settings_virtual_series">虛擬系列自動拆分</string>
     <string name="settings_virtual_series_desc">關閉則多作品壓縮檔按單卷處理</string>
-    <string name="settings_enter_archive">合集/包中包時進檔案樹</string>
-    <string name="settings_enter_archive_desc">僅當包內還有子壓縮檔或多個作品時才進檔案樹，單行本直接開讀（預設開啟）</string>
     <string name="settings_split_threshold">拆分信賴度閾值</string>
     <string name="settings_threshold_high">高</string>
     <string name="settings_threshold_medium">中</string>
@@ -180,7 +211,10 @@
     <string name="settings_fit_page">整頁</string>
     <string name="settings_fit_width">適應寬度</string>
     <string name="settings_autocrop">自動裁切邊界</string>
-    <string name="settings_autocrop_desc">自動偵測每頁四周的白邊並裁掉，讓畫面佔滿更多螢幕。</string>
+    <string name="settings_autocrop_desc">裁掉每頁四周的空白邊界。「保守」逐列逐列掃描，碰到第一處畫面即停，不會把淺色內容裁掉。</string>
+    <string name="settings_crop_off">關閉</string>
+    <string name="settings_crop_conservative">保守</string>
+    <string name="settings_crop_standard">標準</string>
     <string name="settings_diag">裝置診斷</string>
     <string name="diag_screen_label">面板 / 視窗</string>
     <string name="diag_dpi_label">螢幕密度</string>

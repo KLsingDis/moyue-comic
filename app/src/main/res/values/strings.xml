@@ -37,6 +37,23 @@
     <string name="library_progress_pages">Page %1$d/%2$d</string>
     <string name="library_page_count">%1$d pages</string>
     <string name="library_page_count_multi">%1$d pages · %2$d in package</string>
+    <string name="library_scanning">Scanning shelf…</string>
+    <string name="shelf_menu_continue">Continue Reading</string>
+    <string name="shelf_menu_start">Start Reading</string>
+    <string name="shelf_menu_restart">Read from Start</string>
+    <string name="shelf_menu_reset">Reset Progress</string>
+    <string name="shelf_menu_detail">Work Details</string>
+    <string name="shelf_menu_import">Import Now</string>
+    <string name="shelf_menu_pin">Pin to Top</string>
+    <string name="shelf_menu_unpin">Unpin</string>
+    <string name="shelf_menu_remove">Remove from Shelf</string>
+    <string name="shelf_pinned_badge">Pinned</string>
+    <string name="shelf_pinned_on">Pinned to top</string>
+    <string name="shelf_pinned_off">Unpinned</string>
+    <string name="shelf_reset_done">Progress reset</string>
+    <string name="shelf_remove_title">Remove from Shelf</string>
+    <string name="shelf_remove_msg">Remove "%1$s" from the shelf? The file on disk is not deleted.</string>
+    <string name="shelf_remove_done">Removed from shelf</string>
 
     <!-- Browse -->
     <string name="browse_saf_root">Authorized Folder</string>
@@ -51,7 +68,7 @@
     <string name="series_saf_archive">Archive in authorized folder</string>
     <string name="series_other_works">Other Works in Package</string>
     <string name="series_no_other_works">No other works in this package</string>
-    <string name="series_open_tree">Browse Archive Files</string>
+    <string name="series_open_grid">Switch Work</string>
     <string name="series_start_reading">Start Reading</string>
     <string name="series_continue_reading">Continue Reading</string>
     <string name="series_not_started">Not started</string>
@@ -64,14 +81,30 @@
     <string name="reader_page">Page %1$d / %2$d</string>
     <string name="reader_solid_hint">Solid archive: seeking may take 3–8 seconds</string>
     <string name="reader_stream_hint">On-demand decoding: loads current page and next 2 pages</string>
+    <string name="reader_menu_jump">Jump to Page</string>
+    <string name="reader_menu_bookmark">Add Bookmark</string>
+    <string name="reader_menu_unbookmark">Remove Bookmark</string>
+    <string name="reader_menu_bookmarks">Bookmarks (%1$d)</string>
+    <string name="reader_menu_bookmarks_title">Bookmarks</string>
+    <string name="reader_menu_mark_read">Mark as Read</string>
+    <string name="reader_menu_quality">Reading Quality</string>
+    <string name="reader_menu_toggle_bar">Show / Hide Toolbar</string>
+    <string name="reader_menu_exit">Exit Reader</string>
+    <string name="reader_jump_hint">1 – %1$d</string>
+    <string name="reader_bookmark_added">Bookmark added</string>
+    <string name="reader_bookmark_removed">Bookmark removed</string>
+    <string name="reader_marked_read">Marked as read</string>
 
-    <!-- Archive Tree -->
-    <string name="tree_title">Archive Files</string>
-    <string name="tree_switch_to_series">Series View</string>
-    <string name="tree_folder">Folder</string>
-    <string name="tree_pages">%1$d pages</string>
-    <string name="tree_read_badge">Read</string>
-    <string name="tree_solid_suffix">   · Solid archive: seeking requires sequential extraction</string>
+    <!-- Works grid -->
+    <string name="works_title">Works in Package</string>
+    <string name="works_scanning">Scanning package…</string>
+    <string name="works_count">%1$d works</string>
+    <string name="works_badge_inner">Nested</string>
+    <string name="works_inner_size">Nested · %1$d MB</string>
+    <string name="works_extracting">Extracting %1$s…</string>
+    <string name="works_extract_failed">Failed to extract %1$s</string>
+    <string name="works_inner_too_large_title">Package Too Large</string>
+    <string name="works_inner_too_large">"%1$s" is too large to unpack automatically. Extract it on a computer first, then open it separately.</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
@@ -83,8 +116,6 @@
     <string name="settings_language_ja">日本語</string>
     <string name="settings_virtual_series">Auto-split Multi-work Archives</string>
     <string name="settings_virtual_series_desc">When off, each archive is treated as a single volume</string>
-    <string name="settings_enter_archive">Archive Tree for Collections</string>
-    <string name="settings_enter_archive_desc">Only when the archive nests other archives or holds multiple works; single volumes open directly (on by default)</string>
     <string name="settings_split_threshold">Split Confidence Threshold</string>
     <string name="settings_threshold_high">High</string>
     <string name="settings_threshold_medium">Medium</string>
@@ -180,7 +211,10 @@
     <string name="settings_fit_page">Whole page</string>
     <string name="settings_fit_width">Fit width</string>
     <string name="settings_autocrop">Auto Crop Margins</string>
-    <string name="settings_autocrop_desc">Detects the white border around each page and crops it, so the artwork fills more of the screen.</string>
+    <string name="settings_autocrop_desc">Crops the blank border around each page. Conservative scans row by row and stops at the first hint of artwork, so light-toned content is never eaten.</string>
+    <string name="settings_crop_off">Off</string>
+    <string name="settings_crop_conservative">Conservative</string>
+    <string name="settings_crop_standard">Standard</string>
     <string name="settings_diag">Device Diagnostics</string>
     <string name="diag_screen_label">Panel / Window</string>
     <string name="diag_dpi_label">Density</string>

@@ -54,18 +54,26 @@ app/src/main/java/com/moyue/comic/
 ├── App.kt
 ├── model/Models.kt          数据模型（Series / Entry / Progress / ErrKind）
 ├── data/                    数据层
-│   ├── ArchiveEngine.kt     打包识别与虚拟系列拆分（P1/P2/P3）
+│   ├── ArchiveEngine.kt     打包识别、虚拟系列拆分、单本直读判定、包中包识别与解出
 │   ├── PageSource.kt        ZIP / RAR / PDF 统一解码接口
-│   ├── RarEngine.kt         junrar 封装（分卷、固实、加密）
+│   ├── RarEngine.kt         junrar 封装（分卷、固实、加密、条目流）
 │   ├── RarVolumes.kt        分卷命名识别
-│   ├── PixelMath.kt         画质数学（fitSize / sampleSize / contentRect / contrastMatrix）
+│   ├── PixelMath.kt         画质数学（fitSize / sampleSize / contentRect 三档裁边 / contrastMatrix）
 │   ├── PageImage.kt         裁白边 + 精确缩放 + 采样参数
 │   ├── UiScale.kt           PPI 归一与缩放档位
 │   ├── SafScanner.kt / SafIndexer.kt   SAF 扫描与按需导入
+│   ├── SubArchiveCache.kt   包中包按需解出（200MB 单包上限 / 512MB LRU）
+│   ├── BookmarkStore.kt     书签（按作品存一组页码）
 │   ├── CoverLoader.kt / ProgressStore.kt / Prefs.kt / Analytics.kt
 └── ui/                      8 个全代码构建的 Activity
-    ├── ReaderActivity.kt    阅读器（布局 / 等测量渲染 / 解码链路）
+    ├── ArchiveRouter.kt     点包后的唯一分岔口（单本直读 / 网格 / 错误页）
+    ├── LibraryActivity.kt   书架（加载骨架 + 快照复用 + 长按菜单）
+    ├── BrowseActivity.kt    文件夹浏览
+    ├── WorksGridActivity.kt 包内作品封面网格（替代已删的文件树）
+    ├── SeriesActivity.kt    作品详情页（仅长按「作品详情」进入）
+    ├── ReaderActivity.kt    阅读器（布局 / 等测量渲染 / 解码链路 / 长按菜单）
     ├── SettingsActivity.kt  设置页（含阅读画质 + 设备诊断面板）
+    ├── ErrorActivity.kt     错误页（带 ErrKind，重试走 ArchiveRouter）
     ├── Ui.kt                dp()/sp() 统一出口 + 通用控件
     ├── EinkRefresh.kt       厂商全刷反射（Onyx/BOOX/小米）
     ├── ScaleGate.kt         缩放档位变更触发 recreate
@@ -78,6 +86,7 @@ app/src/main/java/com/moyue/comic/
 - **图片区高度 = 窗口 − 顶栏**；工具栏显隐用 `INVISIBLE` 不用 `GONE`（`GONE` 会改变图片区高度导致重排闪动）。
 - **解码采样两条不变量**（`PixelMathTest` 钉死）：解码结果不小于目标尺寸、不超过目标 2 倍。
 - 绘制前必须精确缩放到目标像素，`ImageView` 侧 1:1 贴图；不要让 `FIT_CENTER` 做任意倍率缩放（会糊）。
+- **所有入口共用 `ArchiveRouter`**：点包后去哪只由 `ui/ArchiveRouter.openPackage()` 判定（单本直读 / 多作品网格 / 错误页）。不要在新页面里另写一套判据——1.3.3 就是因为三处各判一次而不一致。
 - 新增文案必须同步 5 个 `strings.xml`（`values` / `values-zh` / `values-zh-rTW` / `values-zh-rHK` / `values-ja`），条目数保持一致。
 - 版本号只在 `app/build.gradle.kts` 的 `versionCode` / `versionName` 维护。
 
@@ -134,16 +143,19 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 
 ## 当前状态与下一步
 
-- 当前版本 `1.3.3`（`versionCode = 8`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.2
-- 单测：5 个测试类 **81 个用例 0 失败**，其中 4 个 `RealArchiveTest` 用例需真实样本包，默认跳过（`-PsamplesDir=...` 可启用）。
-- 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内文件树（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n。
+- 当前版本 `1.3.4`（`versionCode = 9`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.3
+- 单测：5 个测试类 **80 个用例 0 失败**，其中 4 个 `RealArchiveTest` 用例需真实样本包，默认跳过（`-PsamplesDir=...` 可启用）。
+- 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内作品封面网格（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n、书签、书架置顶与移除记录。
 - 1.3.1 修复真机（小米阅读器 6"/1024×768/212PPI/Android 8.1）三个问题：顶栏遮挡、UI 颗粒感、画面发糊。方案见 `docs/墨水屏画质修复方案-v1.md`。
 - 1.3.2 做阅读清晰度二轮：对比度四档（默认轻度）、页面适配「整页 / 适应宽度」、分步减半、`sp()` 取整；翻页链路改单 Job 取消 + 预取下一页 + 页码后置（R4）。方案见同文档第 10 节。
-- 1.3.3 修两项真机反馈：①**快速退出丢进度**——`onStop`/`onPause`/`onDestroy` 三处兜底且走 `commit()` 同步写，`onDestroy` 抢在 `source.close()` 之前，翻页节流 3s→1s；②**点压缩包默认直读**——`ArchiveEngine.needsTreeEntry()` 判定，只有包中包（内层还有 `.zip/.cbz/.cbr/.rar/.pdf`）或拆出多作品才进 `ArchiveTreeActivity`，其余直接进系列页；判定放在点击时（`BrowseActivity.route()`），行标签统一「打开」。
-- 已知限制：RAR5 不支持（引导转 CBZ）；SAF 模式下分卷 RAR 的兄弟卷不可见；加密 ZIP 不支持。
+- 1.3.3 修两项真机反馈：①**快速退出丢进度**——`onStop`/`onPause`/`onDestroy` 三处兜底且走 `commit()` 同步写，`onDestroy` 抢在 `source.close()` 之前，翻页节流 3s→1s；②**点压缩包默认直读**——判定放在点击时，行标签统一「打开」。
+- 1.3.4 做入口重构 + 裁边保守化：①**裁边误裁**——旧包围盒 + 整行均值判白会越过浅色内容，改逐边向内扫描 + 逐行计数判白（≥99% 纸白才算白边，碰到内容即停），单边上限 15% / 保留面积 ≥60% 两道护栏，三档「关闭 / 保守 / 标准」默认保守；②**文件树删除**——`ArchiveTreeActivity` 连同 `needsTreeEntry`、`Prefs.enterArchiveTree`、设置项与 9 条文案全删；③**`ArchiveRouter` 统一路由**——单本直读阅读器、多作品进 `WorksGridActivity` 封面网格、纯包中包进网格并按需解出（`SubArchiveCache`，200MB 单包上限 / 512MB LRU）；④**长按菜单**（阅读页与书架卡片）；⑤**书架加载骨架**（静态、不转圈）。方案见 `docs/入口与裁边改造方案-v1.md`。
+- 已知限制：RAR5 不支持（引导转 CBZ）；SAF 模式下分卷 RAR 的兄弟卷不可见；加密 ZIP 不支持；内层包 >200MB 不自动解出。
 - 未做锐化与抖动：A7 四核 + 1GB 上翻页延迟风险大于收益。
 - 边角情形：若设备连 `xdpi` 也虚报（诊断面板显示倍率 ×1.00 但屏幕确实是 212PPI），自动归一失效，需在设置页手动选 130%。
-- 待真机验证（1.3.3）：快速退出（返回即杀进程）后进度是否保住、单行本是否直接开读、合集/包中包是否仍进文件树；以及 1.3.2 遗留两项——「整页 + 轻度」与「适应宽度 + 轻度」手感对比、设置页诊断面板四行数据（面板/窗口尺寸、dpi、倍率、页面解码耗时）。
+- 待真机验证（1.3.4）：裁边保守档是否还吃内容（重点看「左下侧浅色网点」页）、三档观感对比、单本是否一步进阅读器、合集封面网格是否显示封面、包中包解出与 >200MB 提示、书架骨架是否替代白屏、长按菜单是否误触、移除记录后从浏览页能否恢复。
+- 待真机验证（1.3.3 遗留）：快速退出（返回即杀进程）后进度是否保住。
+- 待真机验证（1.3.2 遗留）：「整页 + 轻度」与「适应宽度 + 轻度」手感对比、设置页诊断面板四行数据（面板/窗口尺寸、dpi、倍率、页面解码耗时）。
 
 ## 环境注意（踩过的坑）
 

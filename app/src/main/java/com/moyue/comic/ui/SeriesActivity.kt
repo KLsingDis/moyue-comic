@@ -138,10 +138,18 @@ class SeriesActivity : AppCompatActivity() {
         btnRow.addView(bContinue, LinearLayout.LayoutParams(0, dp(48), 1f))
         content.addView(btnRow)
 
-        if (series.workCount > 1 || series.innerRoot.isNotEmpty() || series.format != "pdf") {
+        // 同包多作品时给一条「换个作品」的入口：详情页只负责展示与跳转，
+        // 真正挑作品的界面是封面网格（文件树已在 1.3.4 删除）
+        if (series.workCount > 1) {
             content.addView(mkSpace(10))
-            val bTree = mkButton(getString(com.moyue.comic.R.string.series_open_tree), false) { openTree() }
-            content.addView(bTree, LinearLayout.LayoutParams(
+            val bGrid = mkButton(getString(com.moyue.comic.R.string.series_open_grid), false) {
+                startActivity(
+                    Intent(this, WorksGridActivity::class.java)
+                        .putExtra("packagePath", series.packagePath)
+                        .putExtra("sourceType", series.sourceType)
+                )
+            }
+            content.addView(bGrid, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
             ))
         }
@@ -195,24 +203,18 @@ class SeriesActivity : AppCompatActivity() {
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(mkText(getString(com.moyue.comic.R.string.open), 12f, false, INK))
         row.setOnClickListener {
-            startActivity(Intent(this, SeriesActivity::class.java)
-                .putExtra("seriesId", o.seriesId))
+            // 同包的另一本：直接进阅读器（接着它自己的进度），不再绕一层详情页
+            startActivity(ArchiveRouter.readIntent(this, o, ArchiveRouter.startIndexOf(this, o)))
             finish()
         }
         return row
     }
 
     private fun openReader(startIndex: Int) {
-        startActivity(Intent(this, ReaderActivity::class.java)
-            .putExtra("seriesId", series.seriesId)
-            .putExtra("startIndex", startIndex))
+        startActivity(ArchiveRouter.readIntent(this, series, startIndex))
+        finish()
     }
 
-    private fun openTree() {
-        startActivity(Intent(this, ArchiveTreeActivity::class.java)
-            .putExtra("packagePath", series.packagePath)
-            .putExtra("sourceType", series.sourceType))
-    }
 
     /** 补齐同包其他作品（从包内文件树进入时仓库里可能只有一条） */
     private fun refreshPackageWorks() {

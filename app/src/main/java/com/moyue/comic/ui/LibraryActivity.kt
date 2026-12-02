@@ -12,6 +12,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -27,6 +29,7 @@ import com.moyue.comic.data.SafIndexer
 import com.moyue.comic.data.SafScanner
 import com.moyue.comic.model.VirtualSeries
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -37,10 +40,22 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var adapter: ShelfAdapter
     private lateinit var emptyView: TextView
     private lateinit var statusView: TextView
+    private lateinit var skeleton: LinearLayout
     private lateinit var toggleBtn: TextView
 
     private var grid: Boolean = true
     private var importing: String = ""
+
+    /** 扫描进行中（防止 onCreate 与 onResume 各扫一遍） */
+    private var scanning = false
+    private var scanJob: Job? = null
+
+    /** 已完成至少一次扫描，且 [loadedSig] 是那次扫描用的参数 */
+    private var scanned = false
+    private var loadedSig = ""
+
+    /** 内存快照：从阅读器返回时只刷进度，不再碰磁盘 */
+    private var snapshot: List<VirtualSeries> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,16 +66,16 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         setContentView(buildUi())
-        load()
+        ensureLoaded()
     }
 
     override fun onResume() {
         super.onResume()
         // 界面缩放档位变了就按新档位重建（dp()/sp() 是构建 View 时求值的）
         if (ScaleGate.rebuildIfChanged(this)) return
-        // 从阅读器/设置返回后刷新进度与开关状态
+        // 从阅读器/设置返回：参数没变就只刷进度，参数变了（换了书库目录、改了拆分开关）才重扫
         adapter.grid = grid
-        load()
+        ensureLoaded()
     }
 
     private fun hasStorageAccess(): Boolean {
@@ -108,6 +123,14 @@ class LibraryActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         )
 
+        // 冷启动/换目录后第一次扫描要几秒。旧版这段时间是一片纯白，看起来像卡死；
+        // 用静态文字 + 灰底骨架卡占位，不动画（墨水屏上动画只会留下残影）。
+        skeleton = buildSkeleton()
+        skeleton.visibility = View.GONE
+        content.addView(skeleton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
         recycler = RecyclerView(this)
         recycler.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -128,10 +151,45 @@ class LibraryActivity : AppCompatActivity() {
         root.addView(mkLine())
         root.addView(buildBottomBar())
 
-        adapter = ShelfAdapter(this, grid) { s -> openSeries(s) }
+        adapter = ShelfAdapter(this, grid, { s -> openSeries(s) }, { s -> showMenu(s) })
         applyLayoutManager()
         recycler.adapter = adapter
         return root
+    }
+
+    /** 扫描中的占位：一行提示 + 三张灰底卡片（与网格同一套栅格，视觉上不跳） */
+    private fun buildSkeleton(): LinearLayout {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(16), dp(10), dp(16), dp(10))
+
+        val tip = mkText(getString(com.moyue.comic.R.string.library_scanning), 13f, false, INK2)
+        box.addView(tip)
+        box.addView(mkSpace(10))
+
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        for (i in 0 until 3) {
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setPadding(dp(6), dp(6), dp(6), dp(10))
+
+            val plate = View(this)
+            plate.setBackgroundColor(CHIP)
+            card.addView(plate, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(140)
+            ))
+
+            val line = View(this)
+            line.setBackgroundColor(CHIP)
+            val lp = LinearLayout.LayoutParams(dp(40), dp(9))
+            lp.topMargin = dp(8)
+            card.addView(line, lp)
+
+            row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        box.addView(row)
+        return box
     }
 
     private fun applyLayoutManager() {
@@ -159,12 +217,20 @@ class LibraryActivity : AppCompatActivity() {
         return bar
     }
 
-    private fun load() {
+    /**
+     * 载入书架。
+     *
+     * 扫描参数（根目录 / 拆分开关 / 阈值 / SAF 惰性）没变时**只刷进度**：
+     * 从阅读器返回、从设置返回都会走 onResume，每次都重扫整个书库意味着每次翻完
+     * 一本书回来都要等几秒白屏。参数变了（换了书库目录、改了拆分）才重扫。
+     */
+    private fun ensureLoaded() {
         val rootPath = Prefs.libraryRoot(this)
         val vOn = Prefs.virtualSeries(this)
         val th = Prefs.threshold(this)
         val saf = SafScanner.isSafRoot(rootPath)
         val lazyScan = saf && Prefs.lazyImport(this)
+        val sig = "$rootPath|$vOn|$th|$lazyScan"
 
         statusView.text = when {
             !saf -> rootPath
@@ -172,14 +238,55 @@ class LibraryActivity : AppCompatActivity() {
             else -> getString(com.moyue.comic.R.string.library_saf_mode)
         }
 
-        lifecycleScope.launch {
+        if (scanned && sig == loadedSig) {
+            // 内存快照：重排 + 重画进度，一次磁盘 IO 都不做
+            adapter.grid = grid
+            adapter.submit(applyShelf(snapshot))
+            emptyView.visibility = if (adapter.itemCount == 0) View.VISIBLE else View.GONE
+            statusView.text = countText(adapter.itemCount, rootPath, saf, lazyScan)
+            return
+        }
+        scanNow(rootPath, vOn, th, saf, lazyScan, sig)
+    }
+
+    private fun countText(n: Int, rootPath: String, saf: Boolean, lazyScan: Boolean): String = when {
+        saf && lazyScan -> getString(com.moyue.comic.R.string.library_lazy_count, n)
+        saf -> getString(com.moyue.comic.R.string.library_saf_count, n)
+        else -> getString(com.moyue.comic.R.string.library_file_count, rootPath, n)
+    }
+
+    private fun scanNow(
+        rootPath: String,
+        vOn: Boolean,
+        th: String,
+        saf: Boolean,
+        lazyScan: Boolean,
+        sig: String
+    ) {
+        if (scanning) return
+        scanning = true
+        // 书架空着才铺骨架；已有内容时不要闪（墨水屏上一次白屏要好几秒才能刷回来）
+        if (adapter.itemCount == 0) {
+            skeleton.visibility = View.VISIBLE
+            emptyView.visibility = View.GONE
+        }
+
+        scanJob?.cancel()
+        scanJob = lifecycleScope.launch {
             val started = System.currentTimeMillis()
             val list = withContext(Dispatchers.IO) {
                 if (saf) SafScanner.scan(this@LibraryActivity, rootPath, vOn, th, lazyScan)
                 else ArchiveEngine.scan(File(rootPath), vOn, th)
             }
-            adapter.submit(list)
-            emptyView.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+            scanning = false
+            if (isFinishing || isDestroyed) return@launch
+            snapshot = list
+            scanned = true
+            loadedSig = sig
+            skeleton.visibility = View.GONE
+            adapter.grid = grid
+            adapter.submit(applyShelf(list))
+            emptyView.visibility = if (adapter.itemCount == 0) View.VISIBLE else View.GONE
             val ms = (System.currentTimeMillis() - started).coerceAtMost(600_000)
             Analytics.log(
                 this@LibraryActivity, "scan_finish",
@@ -187,18 +294,50 @@ class LibraryActivity : AppCompatActivity() {
                 "mode" to (if (saf) (if (lazyScan) "saf_lazy" else "saf") else "file"),
                 "ok" to list.isNotEmpty()
             )
-            statusView.text = when {
-                saf && lazyScan -> getString(com.moyue.comic.R.string.library_lazy_count, list.size)
-                saf -> getString(com.moyue.comic.R.string.library_saf_count, list.size)
-                else -> getString(com.moyue.comic.R.string.library_file_count, rootPath, list.size)
-            }
+            statusView.text = countText(adapter.itemCount, rootPath, saf, lazyScan)
+            consumePending()
         }
     }
 
-    /** 点卡片：已索引直接进系列页；占位卡先按需导入这一包 */
+    /** 网格里点了一张还没导入的占位卡：回到书架把这一包按需导入 */
+    private fun consumePending() {
+        val pkg = intent.getStringExtra("pendingPackage") ?: return
+        intent.removeExtra("pendingPackage")
+        val card = adapter.items.firstOrNull { it.packagePath == pkg } ?: return
+        openSeries(card)
+    }
+
+    /** 过滤掉「删除记录」隐藏的包，置顶排最前，其余自然序（第9卷在第10卷前） */
+    private fun applyShelf(list: List<VirtualSeries>): List<VirtualSeries> {
+        val hidden = Prefs.hidden(this)
+        val pinned = Prefs.pinned(this)
+        val out = list.filter { it.packageId !in hidden }
+        return out.sortedWith(Comparator { a, b ->
+            val pa = pinned.contains("${a.packageId}:${a.seriesId}")
+            val pb = pinned.contains("${b.packageId}:${b.seriesId}")
+            if (pa != pb) (if (pa) -1 else 1)
+            else ArchiveEngine.compareNatural(a.title, b.title)
+        })
+    }
+
+    /**
+     * 点卡片。与浏览页同一套规则（见 [ArchiveRouter]）：
+     *  - 单本 → 直接进阅读器，接着上次那页；
+     *  - 多作品 → 进封面网格，让用户挑；
+     *  - 占位卡（SAF 惰性模式还没导入）→ 先按需导入这一包，再走上面同一套规则。
+     */
     private fun openSeries(s: VirtualSeries) {
         if (s.indexed) {
-            startActivity(Intent(this, SeriesActivity::class.java).putExtra("seriesId", s.seriesId))
+            // 一个包拆成多本时，书架上是多张卡；点哪张都先进网格，一屏看清同包都有什么
+            if (s.workCount > 1) {
+                startActivity(
+                    Intent(this, WorksGridActivity::class.java)
+                        .putExtra("packagePath", s.packagePath)
+                        .putExtra("sourceType", s.sourceType)
+                )
+                return
+            }
+            startActivity(ArchiveRouter.readIntent(this, s, ArchiveRouter.startIndexOf(this, s)))
             return
         }
         if (importing == s.packageId) return
@@ -217,44 +356,130 @@ class LibraryActivity : AppCompatActivity() {
                     "kind" to (err ?: "DAMAGED"), "fmt" to s.format, "ms" to ms, "ok" to false
                 )
                 startActivity(
-                    Intent(this, ErrorActivity::class.java)
-                        .putExtra("kind", err ?: "DAMAGED")
-                        .putExtra("packagePath", s.packagePath)
-                        .putExtra("sourceType", s.sourceType)
+                    ArchiveRouter.errorIntent(
+                        this, err ?: "DAMAGED", s.packagePath, s.sourceType
+                    )
                 )
                 return@index
             }
-            adapter.replacePackage(s.packageId, list)
+            analyticsLogImport(list, ms)
+            // 快照也要跟着换，否则从阅读器回来又把占位卡画回去
+            snapshot = snapshot.filter { it.packageId != s.packageId } + list
+            adapter.submit(applyShelf(snapshot))
             emptyView.visibility = View.GONE
             statusView.text = getString(com.moyue.comic.R.string.library_lazy_count, adapter.itemCount)
-            Analytics.log(
-                this, "saf_lazy_import",
-                "n" to list.size, "fmt" to list.first().format, "ms" to ms, "ok" to true
-            )
-            startActivity(
-                Intent(this, SeriesActivity::class.java)
-                    .putExtra("seriesId", list.first().seriesId)
+            val single = ArchiveEngine.directReadTarget(list)
+            if (single != null) {
+                startActivity(ArchiveRouter.readIntent(this, single, ArchiveRouter.startIndexOf(this, single)))
+            } else {
+                startActivity(
+                    Intent(this, WorksGridActivity::class.java)
+                        .putExtra("packagePath", s.packagePath)
+                        .putExtra("sourceType", s.sourceType)
+                )
+            }
+        }
+    }
+
+    private fun analyticsLogImport(list: List<VirtualSeries>, ms: Long) {
+        Analytics.log(
+            this, "saf_lazy_import",
+            "n" to list.size, "fmt" to list.first().format, "ms" to ms, "ok" to true
+        )
+    }
+
+    /**
+     * 长按卡片的菜单。
+     *
+     * 「删除记录」只从书架移除，**不动磁盘文件**：一个阅读器的删除键把用户几十 GB
+     * 的包删掉是不可接受的。想让它回来，从浏览页再点一次那个包即可（会自动取消隐藏）。
+     */
+    private fun showMenu(s: VirtualSeries) {
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+
+        if (s.indexed) {
+            val p = ProgressStore.getWork(this, s.packageId, s.seriesId)
+            val hasProgress = p != null && p.hasProgress
+            labels.add(getString(
+                if (hasProgress) com.moyue.comic.R.string.shelf_menu_continue
+                else com.moyue.comic.R.string.shelf_menu_start
+            ))
+            actions.add {
+                startActivity(ArchiveRouter.readIntent(this, s, ArchiveRouter.startIndexOf(this, s)))
+            }
+            if (hasProgress) {
+                labels.add(getString(com.moyue.comic.R.string.shelf_menu_restart))
+                actions.add {
+                    startActivity(ArchiveRouter.readIntent(this, s, 0))
+                }
+                labels.add(getString(com.moyue.comic.R.string.shelf_menu_reset))
+                actions.add {
+                    ProgressStore.clearWork(this, s.packageId, s.seriesId, true)
+                    adapter.notifyDataSetChanged()
+                    statusView.text = getString(com.moyue.comic.R.string.shelf_reset_done)
+                }
+            }
+            labels.add(getString(com.moyue.comic.R.string.shelf_menu_detail))
+            actions.add {
+                startActivity(Intent(this, SeriesActivity::class.java).putExtra("seriesId", s.seriesId))
+            }
+        } else {
+            labels.add(getString(com.moyue.comic.R.string.shelf_menu_import))
+            actions.add { openSeries(s) }
+        }
+
+        val pinned = Prefs.isPinned(this, s.packageId, s.seriesId)
+        labels.add(getString(
+            if (pinned) com.moyue.comic.R.string.shelf_menu_unpin
+            else com.moyue.comic.R.string.shelf_menu_pin
+        ))
+        actions.add {
+            val now = Prefs.togglePinned(this, s.packageId, s.seriesId)
+            adapter.submit(applyShelf(adapter.items))
+            statusView.text = getString(
+                if (now) com.moyue.comic.R.string.shelf_pinned_on
+                else com.moyue.comic.R.string.shelf_pinned_off
             )
         }
+
+        labels.add(getString(com.moyue.comic.R.string.shelf_menu_remove))
+        actions.add { confirmRemove(s) }
+
+        AlertDialog.Builder(this)
+            .setTitle(displaySeriesTitle(s.title))
+            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
+            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmRemove(s: VirtualSeries) {
+        AlertDialog.Builder(this)
+            .setTitle(com.moyue.comic.R.string.shelf_remove_title)
+            .setMessage(getString(com.moyue.comic.R.string.shelf_remove_msg, displaySeriesTitle(s.title)))
+            .setPositiveButton(com.moyue.comic.R.string.shelf_menu_remove) { _, _ ->
+                Prefs.hide(this, s.packageId)
+                snapshot = snapshot.filter { it.packageId != s.packageId }
+                adapter.submit(applyShelf(adapter.items))
+                emptyView.visibility = if (adapter.itemCount == 0) View.VISIBLE else View.GONE
+                Toast.makeText(this, com.moyue.comic.R.string.shelf_remove_done, Toast.LENGTH_SHORT).show()
+                Analytics.log(this, "shelf_remove", "fmt" to s.format)
+            }
+            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+            .show()
     }
 
     private class ShelfAdapter(
         val ctx: Context,
         var grid: Boolean,
-        val onClick: (VirtualSeries) -> Unit
+        val onClick: (VirtualSeries) -> Unit,
+        val onLongClick: (VirtualSeries) -> Unit
     ) : RecyclerView.Adapter<ShelfAdapter.VH>() {
 
         var items: List<VirtualSeries> = emptyList()
 
         fun submit(l: List<VirtualSeries>) {
             items = l
-            notifyDataSetChanged()
-        }
-
-        /** 某包导入完成后，用它替换掉同一包的占位卡 */
-        fun replacePackage(packageId: String, list: List<VirtualSeries>) {
-            val rest = items.filter { it.packageId != packageId }
-            items = rest + list
             notifyDataSetChanged()
         }
 
@@ -310,10 +535,23 @@ class LibraryActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val s = items[position]
             val shownTitle = ctx.displaySeriesTitle(s.title)
+            val pinned = Prefs.isPinned(ctx, s.packageId, s.seriesId)
             holder.cover.tag = s.seriesId
             holder.cover.title = shownTitle
-            holder.cover.badge = if (s.workCount > 1) ctx.getString(com.moyue.comic.R.string.badge_same_package) else ""
+            holder.cover.badge = when {
+                pinned && s.workCount > 1 ->
+                    ctx.getString(com.moyue.comic.R.string.shelf_pinned_badge) + " · " +
+                        ctx.getString(com.moyue.comic.R.string.badge_same_package)
+                pinned -> ctx.getString(com.moyue.comic.R.string.shelf_pinned_badge)
+                s.workCount > 1 -> ctx.getString(com.moyue.comic.R.string.badge_same_package)
+                else -> ""
+            }
             holder.titleView?.text = shownTitle
+            // 长按 = 菜单（继续/从头/重置/详情/置顶/删除记录）
+            holder.root.setOnLongClickListener {
+                onLongClick(s)
+                true
+            }
 
             // 占位卡：还没导入，没有页数也没有封面，别去碰包（碰一下就要拷贝几十兆）
             if (!s.indexed) {

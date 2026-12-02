@@ -76,4 +76,9 @@ object ProgressStore {
 
     fun isEntryRead(c: Context, pkg: String, entryPath: String): Boolean =
         data(c).has(entryKey(pkg, entryPath))
+
+    /** 清掉作品进度（书架「重置进度」/「标记未读」用），不动包内条目已读标记 */
+    fun clearWork(c: Context, pkg: String, seriesId: String, sync: Boolean = false) {
+        if (data(c).remove(workKey(pkg, seriesId)) != null) persist(c, sync)
+    }
 }

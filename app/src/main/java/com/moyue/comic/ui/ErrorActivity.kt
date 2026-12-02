@@ -9,10 +9,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.moyue.comic.data.Analytics
 import com.moyue.comic.data.PasswordStore
 import com.moyue.comic.model.ErrKind
 import com.moyue.comic.model.VirtualSeries
+import kotlinx.coroutines.launch
 
 /**
  * 错误页。
@@ -94,6 +96,7 @@ class ErrorActivity : AppCompatActivity() {
         val retry = mkButton(getString(com.moyue.comic.R.string.error_retry), kind != ErrKind.ENCRYPTED) {
             retryOpen()
         }
+        retryBtn = retry
         root.addView(retry, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
         ))
@@ -150,7 +153,12 @@ class ErrorActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 回到「出错的那个地方」：优先回到原来那本书，其次回到那个包的文件树 */
+    /**
+     * 回到「出错的那个地方」：优先回到原来那本书；否则把那个包重新路由一次
+     * （单本直读 / 多作品进网格），而不是把用户丢进一个包内文件树。
+     *
+     * 失败时**留在本页**，不叠新的错误页 —— 否则连点几次重试会压出一摞相同的页。
+     */
     private fun retryOpen() {
         val sid = intent.getStringExtra("seriesId")
         if (!sid.isNullOrEmpty()) {
@@ -163,15 +171,36 @@ class ErrorActivity : AppCompatActivity() {
             return
         }
         val pkg = intent.getStringExtra("packagePath")
-        if (!pkg.isNullOrEmpty()) {
-            startActivity(
-                Intent(this, ArchiveTreeActivity::class.java)
-                    .putExtra("packagePath", pkg)
-                    .putExtra("sourceType", intent.getStringExtra("sourceType") ?: VirtualSeries.SOURCE_FILE)
-            )
+        if (pkg.isNullOrEmpty()) {
             finish()
             return
         }
-        finish()
+        val srcType = intent.getStringExtra("sourceType") ?: VirtualSeries.SOURCE_FILE
+        setBusy(true)
+        lifecycleScope.launch {
+            val out = ArchiveRouter.openPackage(this@ErrorActivity, pkg, srcType)
+            if (isFinishing || isDestroyed) return@launch
+            setBusy(false)
+            when (out) {
+                is ArchiveRouter.Outcome.Go -> {
+                    startActivity(out.intent)
+                    finish()
+                }
+                is ArchiveRouter.Outcome.Fail -> {
+                    Analytics.log(this@ErrorActivity, "error_retry",
+                        "kind" to out.kind, "ok" to false)
+                }
+            }
+        }
+    }
+
+    private var retryBtn: android.widget.Button? = null
+
+    /** 重试期间禁用按钮：开一个 1GB 的包可能要几秒，连点会重复开 */
+    private fun setBusy(busy: Boolean) {
+        retryBtn?.isEnabled = !busy
+        retryBtn?.text = getString(
+            if (busy) com.moyue.comic.R.string.loading else com.moyue.comic.R.string.error_retry
+        )
     }
 }

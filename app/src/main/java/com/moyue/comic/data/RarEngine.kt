@@ -45,6 +45,23 @@ object RarEngine {
 
         fun headerOf(name: String): FileHeader? = items[name]?.header
 
+        /** 条目解压后大小；头里读不出来时给 0 */
+        fun headerSize(name: String): Long = try {
+            items[name]?.header?.fullUnpackSize ?: 0L
+        } catch (e: Exception) {
+            0L
+        }
+
+        /** 打开条目的解压流（包中包按需解出时用）；不支持 seek 的条目返回 null */
+        fun openStream(name: String): InputStream? {
+            val holder = items[name] ?: return null
+            return try {
+                holder.archive.getInputStream(holder.header)
+            } catch (e: Exception) {
+                null
+            }
+        }
+
         fun closeAll() {
             for (a in archives) {
                 try { a.close() } catch (e: Exception) { }

@@ -25,14 +25,14 @@ object PageImage {
     /**
      * @param decoded 已按 [PixelMath.sampleSize] 降采样过的位图（可能被本函数回收）
      * @param boxW/boxH 图片可用区域的像素尺寸（已扣除工具栏）
-     * @param crop 是否自动裁白边
+     * @param crop 裁边档位；`OFF` 表示不裁
      * @param fitWidth true = 适应宽度（高度可超出 boxH，由 ImageView 支持上下拖动）
      */
     fun prepare(
         decoded: Bitmap?,
         boxW: Int,
         boxH: Int,
-        crop: Boolean,
+        crop: PixelMath.CropLevel,
         fitWidth: Boolean = false
     ): Result {
         var bmp = decoded
@@ -42,8 +42,8 @@ object PageImage {
         if (boxW <= 0 || boxH <= 0) return Result(bmp, false)
 
         var cropped = false
-        if (crop) {
-            val rect = detectContent(bmp)
+        if (crop != PixelMath.CropLevel.OFF) {
+            val rect = detectContent(bmp, crop)
             if (rect != null) {
                 val cut = try {
                     Bitmap.createBitmap(bmp, rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
@@ -110,7 +110,7 @@ object PageImage {
      * 在缩略图上找内容框，再映射回原图坐标。
      * 缩略图上误判 1px ≈ 原图 4~5px，用 margin 兜住，避免切掉贴边描边。
      */
-    private fun detectContent(bmp: Bitmap): IntArray? {
+    private fun detectContent(bmp: Bitmap, level: PixelMath.CropLevel): IntArray? {
         val scale = if (bmp.width > SCAN_W) bmp.width.toFloat() / SCAN_W else 1f
         val tw = max(1, (bmp.width / scale).toInt())
         val th = max(1, (bmp.height / scale).toInt())
@@ -132,7 +132,7 @@ object PageImage {
         if (thumb !== bmp) recycleQuietly(thumb)
         if (!ok) return null
 
-        val r = PixelMath.contentRect(tw, th, px, margin = 1) ?: return null
+        val r = PixelMath.contentRect(tw, th, px, margin = 1, level = level) ?: return null
 
         val marginPx = max(2, (scale * 2).toInt())
         val left = ((r[0] * scale).toInt() - marginPx).coerceIn(0, bmp.width - 1)

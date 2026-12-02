@@ -28,7 +28,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".ui.BrowseActivity" android:exported="false" />
-        <activity android:name=".ui.ArchiveTreeActivity" android:exported="false" />
+        <activity android:name=".ui.WorksGridActivity" android:exported="false" />
         <activity android:name=".ui.SeriesActivity" android:exported="false" />
         <activity android:name=".ui.ReaderActivity" android:exported="false" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />

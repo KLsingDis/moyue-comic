@@ -26,6 +26,7 @@ import com.moyue.comic.data.PixelMath
 import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.RarVolumes
 import com.moyue.comic.data.SafScanner
+import com.moyue.comic.data.SubArchiveCache
 import com.moyue.comic.data.UiScale
 
 class SettingsActivity : AppCompatActivity() {
@@ -118,17 +119,6 @@ class SettingsActivity : AppCompatActivity() {
             content.addView(lrow)
         }
         content.addView(mkSpace(6))
-        content.addView(mkLine())
-
-        // U3 开关：点压缩包进包内文件树（默认开）
-        content.addView(switchRow(
-            getString(com.moyue.comic.R.string.settings_enter_archive),
-            getString(com.moyue.comic.R.string.settings_enter_archive_desc),
-            Prefs.enterArchiveTree(this)
-        ) {
-            Prefs.setEnterArchiveTree(this, it)
-            Analytics.log(this, "setting_toggle", "mode" to "enter_archive", "ok" to it)
-        })
         content.addView(mkLine())
 
         // 虚拟系列自动拆分
@@ -362,15 +352,39 @@ class SettingsActivity : AppCompatActivity() {
         }
         content.addView(fchips)
 
-        content.addView(mkSpace(6))
-        content.addView(switchRow(
-            getString(com.moyue.comic.R.string.settings_autocrop),
+        content.addView(mkSpace(14))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_autocrop), 13f, true, INK))
+        content.addView(mkSpace(4))
+        content.addView(mkText(
             getString(com.moyue.comic.R.string.settings_autocrop_desc),
-            Prefs.autoCrop(this)
-        ) {
-            Prefs.setAutoCrop(this, it)
-            Analytics.log(this, "setting_toggle", "mode" to "autocrop", "ok" to it)
-        })
+            11f, false, INK2
+        ))
+        content.addView(mkSpace(8))
+        val kchips = LinearLayout(this)
+        kchips.orientation = LinearLayout.HORIZONTAL
+        val curCrop = Prefs.cropLevel(this)
+        for (lvl in PixelMath.CropLevel.values()) {
+            val on = lvl == curCrop
+            val label = when (lvl) {
+                PixelMath.CropLevel.OFF -> getString(com.moyue.comic.R.string.settings_crop_off)
+                PixelMath.CropLevel.CONSERVATIVE -> getString(com.moyue.comic.R.string.settings_crop_conservative)
+                PixelMath.CropLevel.STANDARD -> getString(com.moyue.comic.R.string.settings_crop_standard)
+            }
+            val c = mkText(label, 12f, on, if (on) PAPER else INK)
+            c.gravity = Gravity.CENTER
+            c.setPadding(0, dp(8), 0, dp(8))
+            c.setBackgroundColor(if (on) INK else CHIP)
+            c.setOnClickListener {
+                if (lvl == curCrop) return@setOnClickListener
+                Prefs.setCropLevel(this, lvl)
+                Analytics.log(this, "setting_toggle", "mode" to "autocrop", "reason" to lvl.code)
+                render()
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            kchips.addView(c, lp)
+        }
+        content.addView(kchips)
         content.addView(mkLine())
 
         // 缓存
@@ -382,7 +396,7 @@ class SettingsActivity : AppCompatActivity() {
         content.addView(mkText(
             getString(
                 com.moyue.comic.R.string.settings_storage_stats,
-                fmtBytes(SafScanner.cacheBytes(this)),
+                fmtBytes(SafScanner.cacheBytes(this) + SubArchiveCache.cacheBytes(this)),
                 fmtBytes(CoverLoader.cacheBytes(this)),
                 fmtBytes(RarVolumes.cacheBytes())
             ),
@@ -393,6 +407,7 @@ class SettingsActivity : AppCompatActivity() {
         cacheRow.orientation = LinearLayout.HORIZONTAL
         val bClearImport = mkButton(getString(com.moyue.comic.R.string.settings_clear_import), false) {
             SafScanner.clearCache(this)
+            SubArchiveCache.clear(this)
             RarVolumes.clearCache()
             Toast.makeText(this, getString(com.moyue.comic.R.string.settings_clear_import_done), Toast.LENGTH_SHORT).show()
             render()

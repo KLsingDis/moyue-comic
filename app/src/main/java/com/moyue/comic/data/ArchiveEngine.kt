@@ -5,10 +5,20 @@ import com.moyue.comic.model.ErrKind
 import com.moyue.comic.model.SplitMode
 import com.moyue.comic.model.VirtualSeries
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 class ArchiveException(val kind: ErrKind, msg: String) : Exception(msg)
+
+/**
+ * 包内嵌套的压缩包条目（包中包）。
+ *
+ * @param size 解压后大小；RAR 头里拿不到时为 0（此时按「大小未知」处理，不拦）
+ */
+data class InnerArchiveInfo(val path: String, val size: Long) {
+    val name: String get() = path.substringAfterLast('/')
+}
 
 /** 内存中的系列仓库：扫描时填充，页面跳转只传 seriesId */
 object SeriesRepo {
@@ -138,36 +148,120 @@ object ArchiveEngine {
     }
 
     /**
-     * 点一个包时该「进包内文件树」还是「直接开读」。
+     * 路由判定：这个包是不是「单本」——是的话点开就直接进阅读器。
      *
-     * 默认直接开读 —— 单行本占绝大多数，多跳一层文件树只是多一次点击。
-     * 只有下面两种「包里确实不止一本」的情形才值得先进树：
-     *  1. 包中包（里面还有 zip/rar/pdf，得让用户选具体哪一本）；
-     *  2. [openSeries] 拆出多个虚拟系列（合集）；
-     *  3. 扫描阶段已标记 `workCount > 1`（同包多作品）。
-     *
-     * @param known 扫描阶段已算好的系列列表（可省一次开包）；null 时现场解析
+     * 只有拆出来**恰好一本、而且这本不声称同包还有别的作品、页数有效**时才算单本。
+     * 其余情况（多作品、包中包剩下的空壳、坏包）都由调用方送去「包内作品」网格。
      */
-    fun needsTreeEntry(
+    fun directReadTarget(series: List<VirtualSeries>): VirtualSeries? =
+        series.singleOrNull()?.takeIf { it.workCount <= 1 && it.pageCount > 0 }
+
+    /**
+     * 包里嵌套的可读包条目（包中包），自然排序；`size` 是解压后大小（未知时 0）。
+     *
+     * 只看条目表，不解压任何内容：ZIP 读中央目录，RAR 读头部，PDF 恒为空。
+     */
+    fun innerArchives(
         f: File,
-        known: List<VirtualSeries>? = null,
-        virtualSeriesOn: Boolean = true,
-        threshold: String = "medium"
+        format: String = ext(f),
+        password: String? = null
+    ): List<InnerArchiveInfo> {
+        val out = when (format) {
+            "cbr", "rar" -> try {
+                val h = RarEngine.open(f, password)
+                try {
+                    h.names.mapNotNull { n ->
+                        if (extName(n) !in INNER_ARCHIVE) null
+                        else InnerArchiveInfo(n, h.headerSize(n))
+                    }
+                } finally {
+                    h.closeAll()
+                }
+            } catch (e: Exception) {
+                emptyList()
+            }
+            "pdf" -> emptyList()
+            else -> try {
+                ZipFile(f).use { zf ->
+                    val list = ArrayList<InnerArchiveInfo>()
+                    val en = zf.entries()
+                    while (en.hasMoreElements()) {
+                        val e = en.nextElement()
+                        if (!e.isDirectory && extName(e.name) in INNER_ARCHIVE) {
+                            list.add(InnerArchiveInfo(e.name, e.size))
+                        }
+                    }
+                    list
+                }
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+        val sorted = out.toMutableList()
+        sorted.sortWith(Comparator<InnerArchiveInfo> { a, b -> compareNatural(a.path, b.path) })
+        return sorted
+    }
+
+    /**
+     * 把一个内层包条目解到 [dst]（先写 .part 再改名，避免半截文件被当成完整缓存）。
+     *
+     * @return 成功与否；调用方负责判断大小上限与失败提示
+     */
+    fun extractEntry(
+        src: File,
+        format: String,
+        entryPath: String,
+        dst: File,
+        password: String? = null
     ): Boolean {
-        if (!isArchive(f)) return false   // PDF 单条目，一定直读
-        if (known != null) {
-            if (known.size > 1) return true
-            if ((known.firstOrNull()?.workCount ?: 1) > 1) return true
-            return hasInnerArchives(f)
-        }
-        val series = try {
-            openSeries(f, virtualSeriesOn, threshold)
+        val tmp = File(dst.absolutePath + ".part")
+        try {
+            val opened = when (format) {
+                "cbr", "rar" -> {
+                    val h = try {
+                        RarEngine.open(src, password)
+                    } catch (e: Exception) {
+                        return false
+                    }
+                    try {
+                        h.openStream(entryPath)?.use { input ->
+                            FileOutputStream(tmp).use { input.copyTo(it, 128 * 1024) }
+                        } ?: return false
+                    } finally {
+                        h.closeAll()
+                    }
+                    true
+                }
+                else -> {
+                    val zf = try {
+                        ZipFile(src)
+                    } catch (e: Exception) {
+                        return false
+                    }
+                    try {
+                        val e = zf.getEntry(entryPath) ?: return false
+                        zf.getInputStream(e).use { input ->
+                            FileOutputStream(tmp).use { input.copyTo(it, 128 * 1024) }
+                        }
+                    } finally {
+                        try { zf.close() } catch (e: Exception) { }
+                    }
+                    true
+                }
+            }
+            if (!opened || tmp.length() <= 0) {
+                try { tmp.delete() } catch (e: Exception) { }
+                return false
+            }
+            if (!tmp.renameTo(dst)) {
+                try { tmp.delete() } catch (e: Exception) { }
+                return false
+            }
+            return true
         } catch (e: Exception) {
-            emptyList<VirtualSeries>()
+            try { tmp.delete() } catch (ignored: Exception) { }
+            return false
         }
-        if (series.size > 1) return true
-        if ((series.firstOrNull()?.workCount ?: 1) > 1) return true
-        return hasInnerArchives(f)
     }
 
     /**

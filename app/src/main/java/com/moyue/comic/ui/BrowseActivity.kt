@@ -11,13 +11,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.moyue.comic.data.Analytics
 import com.moyue.comic.data.ArchiveEngine
-import com.moyue.comic.data.ArchiveException
 import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.SafNode
 import com.moyue.comic.data.SafScanner
-import com.moyue.comic.data.SeriesRepo
 import com.moyue.comic.data.SourceResolver
 import com.moyue.comic.model.VirtualSeries
 import kotlinx.coroutines.Dispatchers
@@ -183,82 +180,36 @@ class BrowseActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val local = withContext(Dispatchers.IO) { SafScanner.materialize(this@BrowseActivity, node) }
             if (local == null) {
-                startActivity(Intent(this@BrowseActivity, ErrorActivity::class.java)
-                    .putExtra("kind", "DAMAGED"))
+                startActivity(ArchiveRouter.errorIntent(
+                    this@BrowseActivity, "DAMAGED", node.uri.toString(), VirtualSeries.SOURCE_SAF
+                ))
                 return@launch
             }
-            route(local, node.uri.toString(), VirtualSeries.SOURCE_SAF)
+            route(node.uri.toString(), VirtualSeries.SOURCE_SAF)
         }
     }
 
     private fun openArchive(packagePath: String, sourceType: String) {
-        lifecycleScope.launch {
-            route(File(packagePath), packagePath, sourceType)
-        }
+        lifecycleScope.launch { route(packagePath, sourceType) }
     }
 
     /**
-     * 点一个包之后的唯一分岔口：进包内文件树，还是直接开读。
+     * 点一个包之后交给 [ArchiveRouter]：单本直读，多作品/包中包进封面网格。
      *
-     * 判定必须先开包（包中包/多作品只有开包才知道），所以只能放在**点击时**做，
+     * 判定必须先开包（里面几本只有开包才知道），所以只能放在**点击时**做，
      * 不能放进 [render] 的列表循环里 —— 一屏几十个包就是几十次磁盘 IO。
-     *
-     * 这里顺便把 [ArchiveEngine.openSeries] 的结果留着复用：真直读时就不用再开一次包。
      */
-    private suspend fun route(local: File, sourceKey: String, sourceType: String) {
-        var errKind = "DAMAGED"
-        val series = withContext(Dispatchers.IO) {
-            try {
-                ArchiveEngine.openSeries(
-                    local, Prefs.virtualSeries(this@BrowseActivity),
-                    Prefs.threshold(this@BrowseActivity),
-                    sourceType, sourceKey
-                )
-            } catch (e: ArchiveException) {
-                errKind = e.kind.name
-                emptyList<VirtualSeries>()
-            } catch (e: Exception) {
-                emptyList<VirtualSeries>()
-            }
+    private suspend fun route(sourceKey: String, sourceType: String) {
+        when (val out = ArchiveRouter.openPackage(this, sourceKey, sourceType)) {
+            is ArchiveRouter.Outcome.Go -> startActivity(out.intent)
+            is ArchiveRouter.Outcome.Fail -> startActivity(
+                ArchiveRouter.errorIntent(this, out.kind, sourceKey, sourceType)
+            )
         }
-        // 纯「包中包」的合集（里层才是漫画，顶层没有图）开不出系列，
-        // 这时唯一能去的地方就是文件树，不能报损坏。
-        val wantsTree = Prefs.enterArchiveTree(this)
-        val enterTree = if (series.isEmpty()) {
-            withContext(Dispatchers.IO) { ArchiveEngine.hasInnerArchives(local) }
-        } else {
-            wantsTree && withContext(Dispatchers.IO) { ArchiveEngine.needsTreeEntry(local, series) }
-        }
-
-        val format = ArchiveEngine.ext(local)
-        if (enterTree) {
-            // 合集/包中包才值得多一层：让用户自己选具体哪一本
-            Analytics.log(this, "archive_enter", "src" to sourceType, "fmt" to format,
-                "works" to series.size)
-            startActivity(Intent(this, ArchiveTreeActivity::class.java)
-                .putExtra("packagePath", sourceKey)
-                .putExtra("sourceType", sourceType))
-            return
-        }
-        if (series.isEmpty()) {
-            fail(errKind, sourceKey, sourceType)
-            return
-        }
-
-        SeriesRepo.putAll(series)
-        Analytics.log(this, "archive_direct_read", "src" to sourceType, "fmt" to format,
-            "works" to series.size)
-        startActivity(Intent(this, SeriesActivity::class.java)
-            .putExtra("seriesId", series.first().seriesId))
     }
 
     private fun fail(kind: String, sourceKey: String, sourceType: String) {
-        startActivity(
-            Intent(this@BrowseActivity, ErrorActivity::class.java)
-                .putExtra("kind", kind)
-                .putExtra("packagePath", sourceKey)
-                .putExtra("sourceType", sourceType)
-        )
+        startActivity(ArchiveRouter.errorIntent(this, kind, sourceKey, sourceType))
     }
 
     private data class Row(

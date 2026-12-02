@@ -194,6 +194,77 @@ class PixelMathTest {
         assertNull(PixelMath.contentRect(100, 100, IntArray(10)))
     }
 
+    // ---------------- 裁边档位 ----------------
+
+    @Test
+    fun cropLevel_offNeverCrops() {
+        // 关档：即使四边全是纯白也必须原样返回
+        val w = 200; val h = 300
+        val px = pageWithInk(w, h, 20, 30, 180, 270)
+        assertNull(
+            "关档不该裁",
+            PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.OFF)
+        )
+    }
+
+    @Test
+    fun cropLevel_unknownCodeFallsBackToConservative() {
+        // code 会落盘：认不出的值必须回落到默认档，而不是 OFF
+        assertEquals(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.from("nonsense"))
+        assertEquals(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.from(null))
+        assertEquals(PixelMath.CropLevel.STANDARD, PixelMath.CropLevel.from("standard"))
+        assertEquals(PixelMath.CropLevel.OFF, PixelMath.CropLevel.from("off"))
+    }
+
+    @Test
+    fun cropLevel_standardCutsMoreThanConservative() {
+        // 左边 20% 是白边：保守档单边最多 15%，标准档 25% → 标准档裁得更多
+        val w = 200; val h = 100
+        val px = IntArray(w * h) { 0xFFFFFFFF.toInt() }
+        for (y in 0 until h) for (x in 40 until w) px[y * w + x] = 0xFF000000.toInt()
+
+        val cons = PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.CONSERVATIVE)!!
+        val std = PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.STANDARD)!!
+        assertEquals("保守档受 15% 单边上限约束", 30, cons[0])
+        assertEquals("标准档可以裁到真正的白边", 40, std[0])
+        assertTrue("标准档应裁得更多", std[0] > cons[0])
+    }
+
+    @Test
+    fun cropLevel_edgeCap_preventEatsWholePage() {
+        // 一整页浅灰（判成"白边"）+ 中间一小块内容：
+        // 四边各裁到上限后只剩 70%×70% = 49% < 60%，必须整体放弃裁剪
+        val w = 200; val h = 200
+        val px = IntArray(w * h) { 0xFFEEEEEE.toInt() }   // luma 238 → 仍算纸白
+        for (y in 97 until 103) for (x in 97 until 103) px[y * w + x] = 0xFF000000.toInt()
+        val r = PixelMath.contentRect(w, h, px, margin = 0)
+        assertNull("裁完面积不足 60%，必须放弃裁剪", r)
+    }
+
+    @Test
+    fun contentRect_dustOnBorder_stillTreatedAsBlank() {
+        // 扫描件白边上常有脏点：保守档允许 1%（200 宽 = 1 个像素）仍算白边
+        val w = 200; val h = 300
+        val px = pageWithInk(w, h, 10, 30, 190, 290)
+        px[5 * w + 5] = 0xFF000000.toInt()
+        val r = PixelMath.contentRect(w, h, px, margin = 0)
+        assertNotNull(r)
+        assertEquals("一个脏点不该让第 5 行变成内容", 30, r!![1])
+    }
+
+    @Test
+    fun contentRect_lightBorderStopsAtFirstContentRow() {
+        // 真机「左下侧少一截」的回归：内容区最下面一行是浅灰网点（luma 200，不是纸白）。
+        // 旧的包围盒算法把它当白边，框缩到上一行，直接把这一行裁掉；
+        // 逐边扫描必须在它上面停住。
+        val w = 200; val h = 300
+        val px = pageWithInk(w, h, 20, 20, 180, 259)
+        for (x in 20 until 180) px[259 * w + x] = 0xFFC8C8C8.toInt()   // 200 < 236 → 非白
+
+        val r = PixelMath.contentRect(w, h, px, margin = 0)!!
+        assertEquals("浅灰内容行必须留在框内", 260, r[3])
+    }
+
     @Test
     fun contentRect_greyPaper_treatedAsBlank() {
         // 扫描件的"白"常是 240 左右的浅灰，阈值 236 应该还算白
