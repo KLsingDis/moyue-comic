@@ -1,6 +1,7 @@
 package com.moyue.comic
 
 import com.moyue.comic.data.PixelMath
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -481,4 +482,88 @@ class PixelMathTest {
         val s = PixelMath.contrastMatrix(PixelMath.ContrastLevel.STRONG)[0]
         assertTrue(l < m && m < s)
     }
+
+    // ---------------- 锐化（1.3.6） ----------------
+
+    @Test
+    fun sharpenLevel_from_unknownFallsBackToLight() {
+        // 与裁边相反：认不出来时给默认「轻」，不是「关」
+        assertEquals(PixelMath.SharpenLevel.LIGHT, PixelMath.SharpenLevel.from(null))
+        assertEquals(PixelMath.SharpenLevel.LIGHT, PixelMath.SharpenLevel.from("bogus"))
+        for (lvl in PixelMath.SharpenLevel.values()) {
+            assertEquals(lvl, PixelMath.SharpenLevel.from(lvl.code))
+        }
+    }
+
+    @Test
+    fun shouldSharpen_onlyWhenDownsampled() {
+        // 原图比屏幕大 → 锐化；原图本来就小（或只大一点点）→ 不锐化，免得放大噪点
+        assertTrue(PixelMath.shouldSharpen(1200, 640, 0.35f))
+        assertTrue(!PixelMath.shouldSharpen(800, 640, 0.35f))
+        assertTrue(!PixelMath.shouldSharpen(1200, 640, 0f))
+        assertTrue(!PixelMath.shouldSharpen(0, 640, 0.35f))
+    }
+
+    @Test
+    fun sharpen_flatAreaUnchanged() {
+        // 纯色区域没有边缘，一个像素都不该动（纸白/灰底不能被锐化成沙砾）
+        val px = IntArray(8 * 8) { argb(128) }
+        PixelMath.sharpen(px, 8, 8, 0.7f)
+        for (p in px) assertEquals(128, PixelMath.luma(p))
+    }
+
+    @Test
+    fun sharpen_edgeIncreasesContrast() {
+        // 左暗右亮的一条边：锐化后暗侧更暗、亮侧更亮
+        val px = IntArray(8 * 8) { i -> argb(if (i % 8 < 4) 60 else 200) }
+        PixelMath.sharpen(px, 8, 8, 0.35f)
+        val dark = PixelMath.luma(px[3])
+        val light = PixelMath.luma(px[4])
+        assertTrue("暗侧应变暗，实际 $dark", dark < 60)
+        assertTrue("亮侧应变亮，实际 $light", light > 200)
+        assertEquals("远离边缘的像素不该动", 60, PixelMath.luma(px[0]))
+    }
+
+    @Test
+    fun sharpen_amountZero_isIdentity() {
+        val src = IntArray(6 * 6) { i -> argb(if (i % 6 < 3) 40 else 210) }
+        val px = src.copyOf()
+        PixelMath.sharpen(px, 6, 6, 0f)
+        assertArrayEquals(src, px)
+    }
+
+    @Test
+    fun sharpen_thresholdSkipsGrain() {
+        // 幅度 2 的噪点低于阈值 6：扫描件纸面纹理不该被放大
+        val src = IntArray(8 * 8) { i -> argb(200 + if (i % 2 == 0) 2 else -2) }
+        val px = src.copyOf()
+        PixelMath.sharpen(px, 8, 8, 0.7f)
+        assertArrayEquals(src, px)
+    }
+
+    @Test
+    fun sharpen_clampsAndKeepsAlpha() {
+        val px = IntArray(6 * 6) { i -> argb(if (i % 6 < 3) 0 else 255, alpha = 0x80) }
+        PixelMath.sharpen(px, 6, 6, 0.7f)
+        for (p in px) {
+            assertEquals("alpha 不能被改写", 0x80, (p ushr 24) and 0xFF)
+            for (shift in intArrayOf(16, 8, 0)) {
+                val c = (p shr shift) and 0xFF
+                assertTrue("通道必须在 0..255，实际 $c", c in 0..255)
+            }
+        }
+    }
+
+    @Test
+    fun sharpen_badArgs_isNoOp() {
+        val px = IntArray(4) { argb(100) }
+        val copy = px.copyOf()
+        PixelMath.sharpen(px, 0, 0, 0.35f)
+        PixelMath.sharpen(px, 10, 10, 0.35f)   // 数组比 w*h 小
+        assertArrayEquals(copy, px)
+    }
+
+    /** 灰度构造一个不透明 ARGB 像素 */
+    private fun argb(gray: Int, alpha: Int = 0xFF): Int =
+        (alpha shl 24) or (gray shl 16) or (gray shl 8) or gray
 }

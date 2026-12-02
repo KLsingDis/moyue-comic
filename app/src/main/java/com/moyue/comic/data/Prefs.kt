@@ -26,6 +26,8 @@ object Prefs {
     /** 1.3.5 起的新 key：旧 key 里可能存着会裁掉浅色线稿的 "standard"，必须整体作废 */
     private const val K_AUTOCROP = "render_crop_v2"
     private const val K_FIT_MODE = "reader_fit_mode"
+    /** 1.3.6 起：锐化档位 off / light / strong，默认 light */
+    private const val K_SHARPEN = "render_sharpen"
     private const val K_PINNED = "shelf_pinned"
     private const val K_HIDDEN = "shelf_hidden"
 
@@ -158,6 +160,25 @@ object Prefs {
             .putString(K_AUTOCROP, v.code)
             .remove(K_AUTOCROP_LEGACY)
             .apply()
+    }
+
+    /**
+     * 锐化档位（1.3.6 起默认 [PixelMath.SharpenLevel.LIGHT]）。
+     *
+     * 与裁边不同，这里认不出来的值落到「轻」而不是「关」：锐化错了只是观感
+     * 偏好，不会吃掉画面，没理由让升级用户突然失去默认收益。
+     */
+    fun sharpenLevel(c: Context): PixelMath.SharpenLevel {
+        val raw = try {
+            sp(c).getString(K_SHARPEN, null)
+        } catch (e: ClassCastException) {
+            null
+        }
+        return PixelMath.SharpenLevel.from(raw)
+    }
+
+    fun setSharpenLevel(c: Context, v: PixelMath.SharpenLevel) {
+        sp(c).edit().putString(K_SHARPEN, v.code).apply()
     }
 
     fun libraryRoot(c: Context): String {

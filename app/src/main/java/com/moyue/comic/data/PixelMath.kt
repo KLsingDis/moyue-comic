@@ -290,4 +290,129 @@ object PixelMath {
     fun contrastMatrix(level: ContrastLevel): FloatArray =
         if (level == ContrastLevel.OFF) contrastMatrix(1f, 0f)
         else contrastMatrix(level.gain, level.bias)
+
+    /**
+     * 锐化档位（1.3.6 起）。
+     *
+     * 为什么补这一步：1200 宽的扫描页在 768 宽的面板上，`createScaledBitmap`
+     * 用双线性一次缩掉 1.875 倍，只采 2×2 邻域 —— 细线被摊成两像素的浅灰，
+     * 网点还会拍频。锐化把「被摊开」的笔画收回来一部分，是唯一能把观感从
+     * 「糊」推向「实」的手段。
+     *
+     * 默认 [LIGHT]：墨水屏只有 16 级灰，强锐化在网点/灰底扫描件上会出现
+     * 白边光晕（halo），得不偿失。
+     *
+     * [code] 会落盘到 Prefs，**改名等于重置用户设置**，不要随手改。
+     */
+    enum class SharpenLevel(val code: String, val amount: Float) {
+        /** 关 */
+        OFF("off", 0f),
+        /** 轻：默认档，只收笔画，不出光晕 */
+        LIGHT("light", 0.35f),
+        /** 强：线条更实，代价是网点页可能出光晕 */
+        STRONG("strong", 0.7f);
+
+        companion object {
+            /**
+             * 未知值回落到 [LIGHT]（默认档）。
+             * 注意与 [CropLevel] 相反：裁边认不出来时选「不裁」是因为错了会吃掉画面，
+             * 锐化认不出来时选「轻」是因为它不会破坏内容，只是观感偏好。
+             */
+            fun from(code: String?): SharpenLevel =
+                values().firstOrNull { it.code == code } ?: LIGHT
+        }
+    }
+
+    /** 低于这个幅度的细节视为纸纹/网点噪声，原样保留（0..255 灰度尺度） */
+    const val SHARPEN_THRESHOLD = 6
+
+    /**
+     * 只有真的降过采样才值得锐化。
+     *
+     * 原图本来就 ≤ 屏幕时（PDF 小页、低清扫描件）放大后再锐化只会放大 JPEG
+     * 块噪声和纸纹，反而更脏。
+     */
+    const val SHARPEN_MIN_RATIO = 1.3f
+
+    fun shouldSharpen(srcW: Int, dstW: Int, amount: Float): Boolean =
+        amount > 0f && srcW > 0 && dstW > 0 && srcW >= dstW * SHARPEN_MIN_RATIO
+
+    /**
+     * 3×3 高斯反锐化掩模（unsharp mask），**原地**处理 [px] 指向的 ARGB 像素。
+     *
+     *   blur = [1 2 1; 2 4 2; 1 2 1] / 16
+     *   d    = luma - blur
+     *   out  = clamp(channel + amount × d)   // |d| ≤ threshold 时 out = 原值
+     *
+     * 三点设计取舍：
+     *  - **只算亮度**：漫画主体是灰的，按亮度求边缘再等量加到 RGB 三个通道，
+     *    彩色页也不会串色，还省掉 3 次模糊计算。
+     *  - **带阈值**：扫描件纸面有灰噪，无阈值锐化会把它放大成「沙砾感」。
+     *  - **3 行滚动缓冲**：只申请 6 个长度为 w 的 IntArray（约 18KB），
+     *    不额外申请整图数组，1GB 机器上峰值可控。
+     *
+     * @param amount 0 表示不处理
+     * @param threshold 细节阈值，见 [SHARPEN_THRESHOLD]
+     */
+    fun sharpen(
+        px: IntArray,
+        w: Int,
+        h: Int,
+        amount: Float,
+        threshold: Int = SHARPEN_THRESHOLD
+    ) {
+        if (amount <= 0f || w <= 0 || h <= 0 || px.size < w * h) return
+
+        // 每条缓冲对应「上一行 / 当前行 / 下一行」，滚动复用，每行只算一次
+        var lumA = IntArray(w); var hA = IntArray(w)
+        var lumC = IntArray(w); var hC = IntArray(w)
+        var lumB = IntArray(w); var hB = IntArray(w)
+
+        fillRow(px, w, 0, lumC, hC)
+        fillRow(px, w, minOf(1, h - 1), lumB, hB)
+        lumC.copyInto(lumA); hC.copyInto(hA)
+
+        var y = 0
+        while (y < h) {
+            val off = y * w
+            for (x in 0 until w) {
+                val blur = (hA[x] + 2 * hC[x] + hB[x]) shr 2
+                val d = lumC[x] - blur
+                // 负号判断写成区间外判断，避免 Math.abs 的额外调用
+                if (d <= threshold && d >= -threshold) continue
+
+                val p = px[off + x]
+                val delta = (amount * d).toInt()
+                val r = clamp255(((p shr 16) and 0xFF) + delta)
+                val g = clamp255(((p shr 8) and 0xFF) + delta)
+                val b = clamp255((p and 0xFF) + delta)
+                // 保留 alpha：透明像素（PDF 渲染边界）不该被抹成不透明
+                px[off + x] = (p and -0x1000000) or (r shl 16) or (g shl 8) or b
+            }
+
+            if (y == h - 1) break
+            // 三缓冲轮转：A←C←B←旧 A，再把旧 A 填成第 y+2 行
+            var t = lumA; lumA = lumC; lumC = lumB; lumB = t
+            t = hA; hA = hC; hC = hB; hB = t
+            fillRow(px, w, minOf(y + 2, h - 1), lumB, hB)
+            y++
+        }
+    }
+
+    /** 算第 y 行的亮度与水平模糊（(1 2 1)/4，边缘按钳制处理） */
+    private fun fillRow(px: IntArray, w: Int, y: Int, lum: IntArray, blur: IntArray) {
+        val off = y * w
+        for (x in 0 until w) lum[x] = luma(px[off + x])
+        if (w == 1) {
+            blur[0] = lum[0]
+            return
+        }
+        blur[0] = (lum[0] * 3 + lum[1]) shr 2
+        blur[w - 1] = (lum[w - 2] + lum[w - 1] * 3) shr 2
+        for (x in 1 until w - 1) {
+            blur[x] = (lum[x - 1] + 2 * lum[x] + lum[x + 1]) shr 2
+        }
+    }
+
+    private fun clamp255(v: Int): Int = if (v < 0) 0 else if (v > 255) 255 else v
 }

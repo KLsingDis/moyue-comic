@@ -22,10 +22,15 @@ object ReaderStats {
     @Volatile
     var lastCropped: Boolean = false
 
+    /** 上一页锐化耗时（毫秒），0 = 这一页没有锐化 */
+    @Volatile
+    var lastSharpenMs: Long = 0L
+
     fun describe(): String {
         val ms = lastDecodeMs
         if (ms < 0) return "—"
         val crop = if (lastCropped) " · cropped" else ""
-        return "${ms}ms · ${lastPageW}×${lastPageH}$crop"
+        val sharp = if (lastSharpenMs > 0) " · sharpen ${lastSharpenMs}ms" else ""
+        return "${ms}ms · ${lastPageW}×${lastPageH}$crop$sharp"
     }
 }

@@ -215,6 +215,11 @@
     <string name="settings_crop_off">Off</string>
     <string name="settings_crop_conservative">Conservative</string>
     <string name="settings_crop_standard">Standard</string>
+    <string name="settings_sharpen">Image Sharpening</string>
+    <string name="settings_sharpen_desc">Restores strokes blurred when a large page is downscaled to the screen. Light is recommended; Strong makes lines firmer but may add white halos on screentone. Skipped when the source is already smaller than the screen.</string>
+    <string name="settings_sharpen_off">Off</string>
+    <string name="settings_sharpen_light">Light</string>
+    <string name="settings_sharpen_strong">Strong</string>
     <string name="settings_diag">Device Diagnostics</string>
     <string name="diag_screen_label">Panel / Window</string>
     <string name="diag_dpi_label">Density</string>

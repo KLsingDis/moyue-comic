@@ -59,7 +59,13 @@ class ReaderActivity : AppCompatActivity() {
 
     /** 预取好的下一页（index → 位图）；只留一页，翻页用它省一次解码 */
     /** 预取好的一页：位图 + 诊断信息 + 生成时的设置签名（签名不符就不能用） */
-    private class Prefetch(val index: Int, val bitmap: Bitmap, val cropped: Boolean, val sig: String)
+    private class Prefetch(
+        val index: Int,
+        val bitmap: Bitmap,
+        val cropped: Boolean,
+        val sig: String,
+        val sharpenMs: Long = 0L
+    )
 
     private var prefetched: Prefetch? = null
     private var prefetchJob: Job? = null
@@ -351,8 +357,9 @@ class ReaderActivity : AppCompatActivity() {
         val box = pageBox()
         val crop = Prefs.cropLevel(this)
         val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
+        val sharpen = Prefs.sharpenLevel(this)
         val target = index   // 快速连点翻页时，只认最后一次请求
-        renderSig = renderSignature(box, crop, fitWidth)
+        renderSig = renderSignature(box, crop, fitWidth, sharpen)
 
         // 页码**先不更新**：等位图真正贴上去再改。
         // 旧实现这里就改页码，而解码还要几十到几百毫秒，于是出现「页码说第 12 页、
@@ -375,18 +382,20 @@ class ReaderActivity : AppCompatActivity() {
                 // 命中预取：诊断面板要显示这一页的真实信息，而不是上一页的
                 val hit = usable.bitmap
                 ReaderStats.lastCropped = usable.cropped
+                ReaderStats.lastSharpenMs = usable.sharpenMs
                 ReaderStats.lastPageW = hit.width
                 ReaderStats.lastPageH = hit.height
-                PageImage.Result(hit, usable.cropped)
+                PageImage.Result(hit, usable.cropped, usable.sharpenMs)
             } else withContext(Dispatchers.IO) {
                 val t0 = System.currentTimeMillis()
                 var made: Bitmap? = null
                 try {
                     val raw = source?.decode(target, box[0], box[1], fitWidth)
-                    val prepared = PageImage.prepare(raw, box[0], box[1], crop, fitWidth)
+                    val prepared = PageImage.prepare(raw, box[0], box[1], crop, fitWidth, sharpen)
                     made = prepared.bitmap
                     ReaderStats.lastDecodeMs = System.currentTimeMillis() - t0
                     ReaderStats.lastCropped = prepared.cropped
+                    ReaderStats.lastSharpenMs = prepared.sharpenMs
                     ReaderStats.lastPageW = made?.width ?: 0
                     ReaderStats.lastPageH = made?.height ?: 0
                     // 已经取消（用户连点了下一页）：别把这一整页位图白扔掉，
@@ -431,8 +440,12 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     /** 画质相关设置的签名：任何一项变了都要重渲染当前页 */
-    private fun renderSignature(box: IntArray, crop: PixelMath.CropLevel, fitWidth: Boolean): String =
-        "${box[0]}x${box[1]}|${crop.code}|$fitWidth"
+    private fun renderSignature(
+        box: IntArray,
+        crop: PixelMath.CropLevel,
+        fitWidth: Boolean,
+        sharpen: PixelMath.SharpenLevel
+    ): String = "${box[0]}x${box[1]}|${crop.code}|$fitWidth|${sharpen.code}"
 
     /**
      * 预取下一页。
@@ -450,17 +463,20 @@ class ReaderActivity : AppCompatActivity() {
         if (box[0] <= 0 || box[1] <= 0) return
         val crop = Prefs.cropLevel(this)
         val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
-        val sig = renderSignature(box, crop, fitWidth)
+        val sharpen = Prefs.sharpenLevel(this)
+        val sig = renderSignature(box, crop, fitWidth, sharpen)
 
         prefetchJob = lifecycleScope.launch {
             var made: Bitmap? = null
             var madeCropped = false
+            var madeSharpenMs = 0L
             val bmp = withContext(Dispatchers.IO) {
                 try {
                     val raw = source?.decode(next, box[0], box[1], fitWidth)
-                    val prepared = PageImage.prepare(raw, box[0], box[1], crop, fitWidth)
+                    val prepared = PageImage.prepare(raw, box[0], box[1], crop, fitWidth, sharpen)
                     made = prepared.bitmap
                     madeCropped = prepared.cropped
+                    madeSharpenMs = prepared.sharpenMs
                     // 取消发生在解码途中：先把这张还回去再抛，避免白占几百 KB
                     ensureActive()
                     prepared.bitmap
@@ -477,7 +493,7 @@ class ReaderActivity : AppCompatActivity() {
             }
             // 换掉旧的预取（可能已经过期）
             PageImage.recycleQuietly(prefetched?.bitmap)
-            prefetched = Prefetch(next, bmp, madeCropped, sig)
+            prefetched = Prefetch(next, bmp, madeCropped, sig, madeSharpenMs)
         }
     }
 
@@ -717,7 +733,12 @@ class ReaderActivity : AppCompatActivity() {
         // 从设置页回来：画质开关/缩放档位可能变了，重渲染一页即可看到效果
         if (::pageArea.isInitialized && ::series.isInitialized && source != null) {
             val box = pageBox()
-            val sig = renderSignature(box, Prefs.cropLevel(this), Prefs.fitMode(this) == Prefs.FIT_WIDTH)
+            val sig = renderSignature(
+                box,
+                Prefs.cropLevel(this),
+                Prefs.fitMode(this) == Prefs.FIT_WIDTH,
+                Prefs.sharpenLevel(this)
+            )
             if (sig != renderSig) {
                 // 画质/适配方式变了，预取的那张是按旧参数做的，留着会串味
                 PageImage.recycleQuietly(prefetched?.bitmap)

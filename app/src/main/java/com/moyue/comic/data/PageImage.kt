@@ -27,26 +27,32 @@ object PageImage {
     private const val SCAN_W = 360
 
     /** 处理结果：位图 + 是否真的裁掉了白边（诊断面板要显示） */
-    data class Result(val bitmap: Bitmap?, val cropped: Boolean)
+    data class Result(val bitmap: Bitmap?, val cropped: Boolean, val sharpenMs: Long = 0L)
 
     /**
      * @param decoded 已按 [PixelMath.sampleSize] 降采样过的位图（可能被本函数回收）
      * @param boxW/boxH 图片可用区域的像素尺寸（已扣除工具栏）
      * @param crop 裁边档位；`OFF` 表示不裁
      * @param fitWidth true = 适应宽度（高度可超出 boxH，由 ImageView 支持上下拖动）
+     * @param sharpen 锐化档位；只有真的降过采样时才执行，见 [PixelMath.shouldSharpen]
      */
     fun prepare(
         decoded: Bitmap?,
         boxW: Int,
         boxH: Int,
         crop: PixelMath.CropLevel,
-        fitWidth: Boolean = false
+        fitWidth: Boolean = false,
+        sharpen: PixelMath.SharpenLevel = PixelMath.SharpenLevel.OFF
     ): Result {
         var bmp = decoded
         if (bmp == null || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
             return Result(null, false)
         }
         if (boxW <= 0 || boxH <= 0) return Result(bmp, false)
+
+        // 锐化判据要拿**裁边前**的宽度比：裁边后剩下的内容可能本来就接近屏幕尺寸，
+        // 但整张图确实降过采样，笔画已经在成图时损失了。
+        val srcW = bmp.width
 
         var cropped = false
         if (crop != PixelMath.CropLevel.OFF) {
@@ -72,21 +78,63 @@ object PageImage {
         }
 
         // 已经等于目标尺寸就没必要再拷一次（翻到同尺寸页时能省一次分配）
-        if (fit[0] == bmp.width && fit[1] == bmp.height) return Result(bmp, cropped)
+        if (fit[0] != bmp.width || fit[1] != bmp.height) {
+            // 大倍率降采样先分步减半：一次 4 倍双线性会让网点拍频糊成灰，
+            // 每次只缩一半则采到全部像素，网点纹理能保住。
+            bmp = halveTo(bmp, fit[0], fit[1])
 
-        // 大倍率降采样先分步减半：一次 4 倍双线性会让网点拍频糊成灰，
-        // 每次只缩一半则采到全部像素，网点纹理能保住。
-        bmp = halveTo(bmp, fit[0], fit[1])
+            if (fit[0] != bmp.width || fit[1] != bmp.height) {
+                val scaled = try {
+                    Bitmap.createScaledBitmap(bmp, fit[0], fit[1], true)
+                } catch (e: Throwable) {
+                    null
+                }
+                if (scaled != null && scaled !== bmp) {
+                    recycleQuietly(bmp)
+                    bmp = scaled
+                }
+            }
+        }
 
-        if (fit[0] == bmp.width && fit[1] == bmp.height) return Result(bmp, cropped)
+        // 锐化必须排在最后一步：作用在「已经是显示尺寸」的位上，代价只跟屏幕
+        // 像素数有关，跟原图多大无关
+        val sharpenMs = if (PixelMath.shouldSharpen(srcW, bmp.width, sharpen.amount)) {
+            applySharpen(bmp, sharpen.amount)
+        } else {
+            0L
+        }
+        return Result(bmp, cropped, sharpenMs)
+    }
 
-        val scaled = try {
-            Bitmap.createScaledBitmap(bmp, fit[0], fit[1], true)
+    /**
+     * 就地锐化一张位图。失败（不可变位图、内存不够）就原样返回，绝不抛出去
+     * —— 锐化是加分项，不能因为它让整页打不开。
+     *
+     * 整图取出 IntArray 而不是逐行 getPixels/setPixels：一次 JNI 拷贝比
+     * 2200 次行级调用快得多，代价是 768×1100 约 3.4MB 的瞬时数组。
+     */
+    private fun applySharpen(bmp: Bitmap, amount: Float): Long {
+        val w = bmp.width
+        val h = bmp.height
+        if (w < 3 || h < 3) return 0L
+        val t0 = System.currentTimeMillis()
+        val px = try {
+            IntArray(w * h)
         } catch (e: Throwable) {
-            null
-        } ?: return Result(bmp, cropped)
-        if (scaled !== bmp) recycleQuietly(bmp)
-        return Result(scaled, cropped)
+            return 0L
+        }
+        try {
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+        } catch (e: Throwable) {
+            return 0L
+        }
+        PixelMath.sharpen(px, w, h, amount)
+        try {
+            bmp.setPixels(px, 0, w, 0, 0, w, h)
+        } catch (e: Throwable) {
+            return 0L
+        }
+        return System.currentTimeMillis() - t0
     }
 
     /**
@@ -163,7 +211,10 @@ object PageImage {
             // 采样只认「不小于目标」；适应宽度模式下高度会超框，用 fit[1] 参与
             // 约束会让采样变粗，所以宽高都按实际目标算
             inSampleSize = PixelMath.sampleSize(srcW, srcH, fit[0], fit[1])
-            inPreferredConfig = Bitmap.Config.RGB_565
+            // 1.3.6 起用 ARGB_8888：RGB_565 的灰度只有 32 级，先量化一次，
+            // 再撞墨水屏驱动的 16 级灰就是二次量化 —— 中间调发脏、台阶明显。
+            // 也让锐化有足够精度做加减（565 上做 unsharp 会断阶/溢出）。
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
     }
 

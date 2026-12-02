@@ -215,6 +215,11 @@
     <string name="settings_crop_off">オフ</string>
     <string name="settings_crop_conservative">控えめ</string>
     <string name="settings_crop_standard">標準</string>
+    <string name="settings_sharpen">画像のシャープネス</string>
+    <string name="settings_sharpen_desc">画面サイズに縮小したときにぼやけた線をくっきりさせます。「弱」推奨。「強」は線が濃くなりますが、網点の多いページでは白いハローが出ることがあります。元画像が画面より小さい場合は適用されません。</string>
+    <string name="settings_sharpen_off">オフ</string>
+    <string name="settings_sharpen_light">弱</string>
+    <string name="settings_sharpen_strong">強</string>
     <string name="settings_diag">デバイス診断</string>
     <string name="diag_screen_label">パネル / ウィンドウ</string>
     <string name="diag_dpi_label">画面密度</string>

@@ -215,6 +215,11 @@
     <string name="settings_crop_off">关闭</string>
     <string name="settings_crop_conservative">保守</string>
     <string name="settings_crop_standard">标准</string>
+    <string name="settings_sharpen">画面锐化</string>
+    <string name="settings_sharpen_desc">把缩小到屏幕尺寸时被摊开的笔画收回来。推荐「轻」；「强」线条更实，但网点页可能出白边光晕。原图本来就小于屏幕时不生效。</string>
+    <string name="settings_sharpen_off">关闭</string>
+    <string name="settings_sharpen_light">轻</string>
+    <string name="settings_sharpen_strong">强</string>
     <string name="settings_diag">设备诊断</string>
     <string name="diag_screen_label">面板 / 窗口</string>
     <string name="diag_dpi_label">屏幕密度</string>

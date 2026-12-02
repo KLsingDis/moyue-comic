@@ -380,6 +380,40 @@ class SettingsActivity : AppCompatActivity() {
             kchips.addView(c, lp)
         }
         content.addView(kchips)
+
+        content.addView(mkSpace(14))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_sharpen), 13f, true, INK))
+        content.addView(mkSpace(4))
+        content.addView(mkText(
+            getString(com.moyue.comic.R.string.settings_sharpen_desc),
+            11f, false, INK2
+        ))
+        content.addView(mkSpace(8))
+        val schips2 = LinearLayout(this)
+        schips2.orientation = LinearLayout.HORIZONTAL
+        val curSharpen = Prefs.sharpenLevel(this)
+        for (lvl in PixelMath.SharpenLevel.values()) {
+            val on = lvl == curSharpen
+            val label = when (lvl) {
+                PixelMath.SharpenLevel.OFF -> getString(com.moyue.comic.R.string.settings_sharpen_off)
+                PixelMath.SharpenLevel.LIGHT -> getString(com.moyue.comic.R.string.settings_sharpen_light)
+                PixelMath.SharpenLevel.STRONG -> getString(com.moyue.comic.R.string.settings_sharpen_strong)
+            }
+            val c = mkText(label, 12f, on, if (on) PAPER else INK)
+            c.gravity = Gravity.CENTER
+            c.setPadding(0, dp(8), 0, dp(8))
+            c.setBackgroundColor(if (on) INK else CHIP)
+            c.setOnClickListener {
+                if (lvl == curSharpen) return@setOnClickListener
+                Prefs.setSharpenLevel(this, lvl)
+                Analytics.log(this, "setting_toggle", "mode" to "sharpen", "reason" to lvl.code)
+                render()
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            schips2.addView(c, lp)
+        }
+        content.addView(schips2)
         content.addView(mkLine())
 
         // 缓存
