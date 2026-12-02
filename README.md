@@ -1,71 +1,93 @@
-# 墨阅漫画（Moyue Comic）
+<div align="center">
 
-极简黑白、专为**墨水屏设备**设计的 Android 本地漫画阅读器。不解压、不重打包、**不申请网络权限**（无 `INTERNET` 权限），直接随机访问本地漫画压缩包。
+# Moyue Comic (墨阅漫画)
 
-## 核心特性
+**A minimalist, offline-first local comic reader crafted for E-Ink Android devices.**
 
-- **U1 · 多作品包自动拆分为虚拟系列**：当一个压缩包内打包了多位/多卷作品时（支持顶层子目录 P1 与文件名前缀 P2 识别），自动在书架上拆成多个系列卡，进度各自独立记录，互不覆盖。
-- **U2 · 封面底部叠加进度条**：进度条直接绘制在封面底部，不额外占用屏幕行高，一目了然。
-- **U3 · 进压缩包逐文件浏览**：内置包内文件树浏览器（`ArchiveTreeActivity`），支持面包屑导航、自然序排序、已读角标与逐图点读（可在设置中关闭，默认开启）。
-- **零解压直读（ZIP / CBZ / CBR / RAR / PDF）**：
-  - **ZIP / CBZ**：基于中央目录直接随机访问单页，百兆大包毫秒级索引。
-  - **CBR / RAR4**：基于 `junrar 7.5.5` 实现逐卷合并（支持 `.rar+.r00`、`.partN.rar`、`.000.rar` 三套分卷命名）、内存密码管理与固实包提示；RAR5 会明确提示转 CBZ 而不误报损坏。
-- **SAF 单目录最小权限与按需导入**：支持全文件访问（`MANAGE_EXTERNAL_STORAGE`）与单目录授权（SAF）；SAF 默认开启按需导入，首扫仅生成占位卡实现书架秒开。
-- **墨水屏优化**：纯黑白高对比度 UI、无动画、支持 Onyx/BOOX 厂商全刷反射桥（关闭 / 每 10 页 / 每 6 页 / 每页）与可选黑白闪屏兜底。
-- **绝对本地隐私**：AndroidManifest 不声明 `INTERNET` 权限；本地诊断事件记录在应用私有目录 `events.log`（仅含白名单枚举与数值字段，不含文件名与路径），支持主动导出分享。
+[![Release](https://img.shields.io/github/v/release/KLsingDis/moyue-comic?style=flat-square)](https://github.com/KLsingDis/moyue-comic/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(API%2024%2B)-lightgrey.svg?style=flat-square)](https://developer.android.com)
+[![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF.svg?style=flat-square)](https://kotlinlang.org)
+[![Offline Only](https://img.shields.io/badge/Network-No%20INTERNET%20Permission-000000.svg?style=flat-square)](app/src/main/AndroidManifest.xml)
 
-## 工程技术栈
+**English** | [简体中文](README_zh.md)
 
-| 项 | 规格 |
+</div>
+
+---
+
+## Overview
+
+**Moyue Comic** is an open-source local comic and manga reader built specifically for E-Ink Android tablets and e-readers (e.g., Onyx BOOX, iReader, Meebook, Bigme). It reads directly from comic archives without extracting or repacking files onto storage, enforces a high-contrast pure black-and-white UI with animations disabled, and declares **no `INTERNET` permission** at the manifest level.
+
+## Features
+
+- **Virtual Series Splitting (`U1`)**: Automatically splits multi-work anthology archives into separate bookshelf cards using top-level subdirectories (`P1`) or filename prefix clustering (`P2`), tracking reading progress independently per series.
+- **Cover-Overlay Progress Bar (`U2`)**: Renders a compact progress bar directly at the bottom of each cover thumbnail without consuming extra vertical layout space.
+- **In-Archive File Tree Browser (`U3`)**: Browse archive directories and files sequentially with natural sorting, breadcrumbs, and read badges—without unpacking (`ArchiveTreeActivity`, toggleable in Settings, enabled by default).
+- **Zero-Extraction Random Access**:
+  - **ZIP / CBZ**: Direct Central Directory random access for millisecond-level indexing even on multi-hundred-MB archives.
+  - **CBR / RAR4**: Powered by `junrar 7.5.5` with per-volume merging (supporting `.rar + .r00`, `.partN.rar`, and `.000.rar` split archives), solid-archive hints, and in-memory password prompt with instant retry.
+  - **PDF**: Built-in rendering support via `PdfRenderer`.
+- **Scoped Storage & On-Demand SAF Import**: Supports both All Files Access (`MANAGE_EXTERNAL_STORAGE`) and Storage Access Framework (SAF). In SAF mode, lazy on-demand import (`SafIndexer`) is enabled by default so initial bookshelf scans finish instantly with placeholder cards.
+- **E-Ink Display Optimization**: Pure black/white palette, zero transition animations, reflection-based Onyx/BOOX EPD full-refresh strategies (`off` / `n10` / `n6` / `each`), and optional black-screen flash fallback.
+- **Privacy by Design**: Zero network permissions (`INTERNET` is not requested). Local diagnostic telemetry is stored strictly in app-private `events.log` using a strict field allowlist (no filenames or paths) and can only be exported manually via `FileProvider`.
+
+## Tech Stack
+
+| Component | Specification |
 |---|---|
-| 包名 | `com.moyue.comic` |
-| 当前版本 | `1.2.1`（`versionCode = 4`） |
-| 开发语言 | Kotlin 1.9.24（纯代码构建 UI，无 XML 布局与 ViewBinding） |
+| Application ID | `com.moyue.comic` |
+| Version | `1.2.1` (`versionCode = 4`) |
+| Language | Kotlin `1.9.24` (100% programmatic UI, no XML layouts or ViewBinding) |
 | Android SDK | `minSdk = 24` / `targetSdk = 34` / `compileSdk = 34` |
-| 构建工具 | AGP 8.5.2 / Gradle 8.7 / JDK 17 |
-| 核心依赖 | AndroidX (`core-ktx`, `appcompat`, `recyclerview`, `documentfile`), `junrar 7.5.5` |
+| Build System | Android Gradle Plugin `8.5.2` / Gradle `8.7` / JDK `17` |
+| Libraries | AndroidX (`core-ktx`, `appcompat`, `material`, `recyclerview`, `documentfile`), `kotlinx-coroutines-android`, `junrar 7.5.5` |
 
-## 快速构建与测试
+## Getting Started
 
-### 1. 环境要求
-- JDK 17
-- Android SDK Platform 34 & Build-Tools 34.0.0
-- 配置 `local.properties` 指向本地 Android SDK：
-  ```properties
-  sdk.dir=/path/to/android-sdk
-  ```
+### Download APK
 
-### 2. 运行单元测试
+Pre-built signed release APKs are available on the [Releases](https://github.com/KLsingDis/moyue-comic/releases) page.
+
+### Build from Source
+
+#### Prerequisites
+- **JDK 17**
+- **Android SDK** (Platform 34 & Build-Tools 34.0.0)
+
+#### 1. Clone the repository
 ```bash
-# 运行内置单元测试（构造包拆分、RAR 分卷/密码链路、自造 RAR4 漫画样本共 30 项）
+git clone https://github.com/KLsingDis/moyue-comic.git
+cd moyue-comic
+```
+
+#### 2. Configure local SDK path
+Create `local.properties` in the project root:
+```properties
+sdk.dir=/path/to/your/android-sdk
+```
+
+#### 3. Run unit tests
+```bash
+# Run built-in JVM tests (33 tests covering archive splitting, RAR volumes/encryption, and CBR end-to-end)
 ./gradlew testReleaseUnitTest --tests "com.moyue.comic.*Test"
 
-# 若需附加本地真实漫画包回归测试（7 项），可通过 -PsamplesDir 指定目录：
+# Optional: include real-archive regression tests (4 additional tests) by pointing to a local comic directory
 ./gradlew testReleaseUnitTest --tests "com.moyue.comic.*Test" -PsamplesDir="/path/to/your/comics"
 ```
 
-### 3. 构建 APK
+#### 4. Build Release APK
 ```bash
-# 未配置签名时将构建未签名的 Release 包；如需签名，请先复制 keystore.properties.example 为 keystore.properties
+# Optional: configure your own signing credentials for release builds
 cp keystore.properties.example keystore.properties
+
 ./gradlew assembleRelease
-# 产物位置：app/build/outputs/apk/release/app-release.apk
+# Output: app/build/outputs/apk/release/app-release.apk
 ```
+> Without `keystore.properties`, `assembleRelease` produces an unsigned release APK cleanly so forks can build out of the box.
 
-## 验证覆盖情况
-
-- **JVM 单元测试（37 项全通过）**：
-  - `ArchiveSplitTest`（11 项）：P1/P2/P3 拆分规则、阈值、leftover 兜底、中文条目名、数字卷号识别。
-  - `RarChainTest`（15 项）：普通/固实/文件加密/头加密/错密码/RAR5/损坏包/分卷合并与缺卷检测。
-  - `RarMangaTest`（7 项）：自造 RAR4 漫画包单卷与分卷端到端读取、跨卷页完整提取。
-  - `RealArchiveTest`（4 项）：真实漫画包零丢页、索引耗时、自然排序与图像头校验（可通过 `-PsamplesDir` 挂载本地样本执行）。
-- **Android 14 运行时验证（已实测通过）**：
-  - 书架多作品包虚拟系列拆分（同包角标）、实拍封面缩略图缓存、U2 底部进度条与冷重启持久化。
-  - 阅读器连续快速翻页防串图解码与 `n6` 全刷埋点触发。
-  - U3 包内文件树自然序展示与 CBR/RAR4 Android 端 `junrar` 实机解码。
-  - 权限引导页、设置页与本地埋点 `events.log` 落盘。
-
-## 目录结构
+## Project Structure
 
 ```text
 moyue-comic/
@@ -73,35 +95,51 @@ moyue-comic/
 │   ├── build.gradle.kts
 │   └── src/
 │       ├── main/
-│       │   ├── AndroidManifest.xml
+│       │   ├── AndroidManifest.xml       # App registration & FileProvider (no INTERNET permission)
 │       │   ├── java/com/moyue/comic/
 │       │   │   ├── App.kt
-│       │   │   ├── model/Models.kt
-│       │   │   ├── data/               # 扫描、页源(ZIP/RAR/PDF)、分卷、密码、SAF、封面、进度、埋点
-│       │   │   └── ui/                 # 8 个页面 + CoverView + EinkRefresh
-│       │   └── res/
-│       └── test/                       # 单元测试与 RAR 测试资源
-├── docs/                               # 产品需求(PRD)、原型、埋点方案与竞品分析
-├── tools/make_rar4.py                  # RAR4 测试样本生成器
-├── keystore.properties.example         # 签名配置模板
+│       │   │   ├── model/Models.kt       # Series, entry, progress & error models
+│       │   │   ├── data/                 # Scanning, PageSource (ZIP/RAR/PDF), RarVolumes, SAF, CoverLoader, ProgressStore, Analytics
+│       │   │   └── ui/                   # 8 programmatic Activities + CoverView + EinkRefresh
+│       │   └── res/                      # Black & white E-Ink theme, strings, icons & FileProvider paths
+│       └── test/                         # Unit tests & RAR4/RAR5 test fixtures
+├── docs/                                 # Product spec (PRD), interactive prototype, telemetry & competitive analysis
+├── tools/make_rar4.py                    # Standalone RAR4 comic fixture generator
 ├── CHANGELOG.md
+├── keystore.properties.example
 └── LICENSE
 ```
 
-## 设计文档
+## Verification & Testing
 
-- [产品需求文档 PRD v2](docs/PRD-v2.md)
-- [交互原型 L3](docs/原型-L3.html)
-- [埋点与验证方案](docs/埋点与验证方案-v1.md)
-- [竞品分析](docs/竞品分析-v1.md)
+- **JVM Unit Tests (37 total)**:
+  - `ArchiveSplitTest` (11): P1/P2/P3 splitting rules, thresholds, leftover preservation, CJK entries, and numeric volume clustering.
+  - `RarChainTest` (15): Plain, solid, file-encrypted, header-encrypted, wrong password, RAR5 detection, damaged headers, split volumes, and missing-volume detection.
+  - `RarMangaTest` (7): End-to-end CBR reading, natural page sorting, `.r00` & `.000.rar` split extraction, and cross-volume entry reading.
+  - `RealArchiveTest` (4): Zero missing pages, index speed, natural ordering, and image header verification against external sample packs.
+- **Android 14 Runtime Verification**:
+  - Verified bookshelf multi-work virtual splitting, cover thumbnail caching, U2 progress bar overlay, and progress persistence across cold restarts.
+  - Verified rapid page-flipping decoding, U3 in-archive tree browsing, Android-side `junrar` CBR/RAR decoding, settings UI, and local `events.log` persistence.
+  - *Note*: Hardware EPD reflection hit rate on physical Onyx/BOOX devices requires verification on actual E-Ink hardware.
 
-## 已知限制
+## Known Limitations
 
-1. **RAR5 暂不支持**：受限于纯 Java 库 `junrar 7.5.5`，RAR5 会明确提示不支持并引导转 CBZ。
-2. **SAF 模式下分卷 RAR**：由于 SAF 仅物化当前选中文件，分卷 RAR 请优先使用全文件访问模式，且各分卷需位于同一目录。
-3. **ZIP 密码包**：Java 标准 `ZipFile` 不支持传统/AES 加密 ZIP，加密包建议使用无密码 ZIP 或 RAR4。
-4. **墨水屏全刷**：厂商接口基于反射调用（主要适配 Onyx/BOOX），其余机型自动退化为普通重绘或开启可选黑白闪屏兜底。
+1. **RAR5 Archives**: `junrar 7.5.5` does not support RAR5. Moyue detects RAR5 signatures upfront (`UNSUPPORTED`) and advises converting to CBZ instead of misreporting corruption.
+2. **Split RAR in SAF Mode**: Because SAF materializes only the currently selected document URI, sibling volumes are unavailable in SAF cache. Use All Files Access mode for multi-volume RAR archives, with all volume parts in the same directory.
+3. **Encrypted ZIP Archives**: Standard Java `ZipFile` does not support encrypted ZIPs; encrypted archives are currently supported only for RAR4/CBR.
+4. **Vendor Full-Refresh**: Reflection-based EPD refresh targets Onyx/BOOX APIs; other devices fall back to standard invalidation or optional black-screen flash.
 
-## 开源协议
+## Documentation
 
-本项目基于 [MIT License](LICENSE) 开源。
+- [Product Requirements Document (PRD v2)](docs/PRD-v2.md) *(Chinese)*
+- [Interactive Prototype (L3)](docs/原型-L3.html) *(Chinese)*
+- [Telemetry & Verification Plan](docs/埋点与验证方案-v1.md) *(Chinese)*
+- [Competitive Analysis](docs/竞品分析-v1.md) *(Chinese)*
+
+## Contributing
+
+Contributions, bug reports, and pull requests are welcome! Please feel free to open an issue to discuss bugs or feature ideas before submitting a PR.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
