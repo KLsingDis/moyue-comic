@@ -1,74 +1,168 @@
 <resources>
-    <string name="app_name">墨阅漫画</string>
+    <string name="app_name">Moyue Comic</string>
 
-    <!-- 底部导航 -->
-    <string name="tab_library">书架</string>
-    <string name="tab_browse">浏览</string>
-    <string name="tab_settings">设置</string>
+    <!-- Bottom navigation -->
+    <string name="tab_library">Shelf</string>
+    <string name="tab_browse">Browse</string>
+    <string name="tab_settings">Settings</string>
 
-    <!-- 书架 -->
-    <string name="library_title">我的书架</string>
-    <string name="library_empty">还没有漫画，去「浏览」添加一个文件夹吧</string>
-    <string name="library_view_grid">网格</string>
-    <string name="library_view_list">列表</string>
-    <string name="badge_same_package">同包</string>
-    <string name="library_pending">待导入 · 点开即导入</string>
-    <string name="library_importing">正在导入《%1$s》…</string>
-    <string name="library_import_failed">导入《%1$s》失败</string>
-    <string name="library_lazy_mode">单目录授权 · 按需导入（首扫只读目录，打开某包时才导入）</string>
-    <string name="library_lazy_count">共 %1$d 部 · 按需导入</string>
+    <!-- Common -->
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="back">Back</string>
+    <string name="back_arrow">‹ Back</string>
+    <string name="back_up">Up</string>
+    <string name="open">Open</string>
+    <string name="clear">Clear</string>
+    <string name="cleared">Cleared</string>
+    <string name="loading">Loading…</string>
+    <string name="folder">Folder</string>
+    <string name="other_group">Others</string>
 
-    <!-- 系列页 -->
-    <string name="series_source_package">来源包</string>
-    <string name="series_other_works">同包其他作品</string>
-    <string name="series_open_tree">进入包内文件树</string>
+    <!-- Library -->
+    <string name="library_title">My Shelf</string>
+    <string name="library_empty">No comics yet. Go to Browse to select a folder.</string>
+    <string name="library_view_grid">Grid View</string>
+    <string name="library_view_list">List View</string>
+    <string name="badge_same_package">Multi</string>
+    <string name="library_pending">Pending · Tap to import</string>
+    <string name="library_importing">Importing "%1$s"…</string>
+    <string name="library_import_failed">Failed to import "%1$s"</string>
+    <string name="library_lazy_mode">Scoped Folder · Lazy import (scans metadata first, imports on open)</string>
+    <string name="library_saf_mode">Scoped Folder · Archives import to cache on first open for fast paging</string>
+    <string name="library_lazy_count">%1$d series · Lazy import</string>
+    <string name="library_saf_count">Scoped Folder · %1$d series</string>
+    <string name="library_file_count">%1$s · %2$d series</string>
+    <string name="library_progress_pages">Page %1$d/%2$d</string>
+    <string name="library_page_count">%1$d pages</string>
+    <string name="library_page_count_multi">%1$d pages · %2$d in package</string>
 
-    <!-- 阅读器 -->
-    <string name="reader_page">第 %1$d / %2$d 页</string>
-    <string name="reader_solid_hint">固实压缩包，正在重新定位（约 3–8 秒）</string>
-    <string name="reader_stream_hint">按需解码：仅加载当前页与后 2 页</string>
+    <!-- Browse -->
+    <string name="browse_saf_root">Authorized Folder</string>
+    <string name="browse_enter">Enter</string>
+    <string name="browse_open_tree">Browse</string>
+    <string name="browse_read">Read</string>
+    <string name="browse_tag_archive">Archive</string>
+    <string name="browse_tag_cbr">CBR</string>
+    <string name="browse_tag_pdf">PDF</string>
+    <string name="browse_tag_other">Other</string>
 
-    <!-- 包内文件树 -->
-    <string name="tree_title">包内文件</string>
-    <string name="tree_switch_to_series">切到作品视图</string>
-    <string name="tree_folder">文件夹</string>
-    <string name="tree_pages">%1$d 页</string>
+    <!-- Series -->
+    <string name="series_source_package">Source: %1$s</string>
+    <string name="series_saf_archive">Archive in authorized folder</string>
+    <string name="series_other_works">Other Works in Package</string>
+    <string name="series_no_other_works">No other works in this package</string>
+    <string name="series_open_tree">Browse Archive Files</string>
+    <string name="series_start_reading">Start Reading</string>
+    <string name="series_continue_reading">Continue Reading</string>
+    <string name="series_not_started">Not started</string>
+    <string name="series_progress_detail">Progress: Page %1$d/%2$d</string>
+    <string name="series_info_pages">%1$d pages</string>
+    <string name="series_info_multi"> · %1$d in package</string>
+    <string name="series_solid_tip">RAR archive: jumping pages may require sequential extraction</string>
 
-    <!-- 设置 -->
-    <string name="settings_title">设置</string>
-    <string name="settings_virtual_series">虚拟系列自动拆分</string>
-    <string name="settings_virtual_series_desc">关闭则多作品包按单卷处理</string>
-    <string name="settings_enter_archive">点压缩包进入包内文件树</string>
-    <string name="settings_enter_archive_desc">关闭则直接按作品/单卷开读（U3 开关，默认开）</string>
-    <string name="settings_split_threshold">拆分置信度阈值</string>
-    <string name="settings_lazy_import">按需导入（单目录授权）</string>
-    <string name="settings_lazy_import_desc">开：首扫只读目录，点开某包才导入（书架秒开）；关：首扫全量导入，一次到位但很慢</string>
-    <string name="settings_refresh">墨水屏全刷</string>
-    <string name="settings_flash">无厂商接口时黑白闪屏</string>
-    <string name="settings_flash_desc">部分设备没有公开全刷接口，用一帧纯黑强制整屏重画（观感较强，默认关）</string>
-    <string name="settings_password">压缩包密码</string>
-    <string name="settings_privacy">隐私：全部本地处理，默认不联网、不上传文件名</string>
+    <!-- Reader -->
+    <string name="reader_page">Page %1$d / %2$d</string>
+    <string name="reader_solid_hint">Solid archive: seeking may take 3–8 seconds</string>
+    <string name="reader_stream_hint">On-demand decoding: loads current page and next 2 pages</string>
 
-    <!-- 授权引导 -->
-    <string name="perm_title">需要访问你的漫画文件</string>
-    <string name="perm_desc">墨阅只在你的设备上读取本地文件，不上传、不联网。请选择授权方式：</string>
-    <string name="perm_all_files">允许访问所有文件（推荐）</string>
-    <string name="perm_saf">仅授权单个目录（更小权限）</string>
-    <string name="perm_continue">进入书架</string>
+    <!-- Archive Tree -->
+    <string name="tree_title">Archive Files</string>
+    <string name="tree_switch_to_series">Series View</string>
+    <string name="tree_folder">Folder</string>
+    <string name="tree_pages">%1$d pages</string>
+    <string name="tree_read_badge">Read</string>
+    <string name="tree_solid_suffix">   · Solid archive: seeking requires sequential extraction</string>
 
-    <!-- 错误页 -->
-    <string name="error_title">无法打开这个文件</string>
-    <string name="error_damaged">文件可能已损坏，无法读取目录结构。</string>
-    <string name="error_encrypted">这是加密压缩包，墨阅暂不支持输入密码。</string>
-    <string name="error_solid">固实压缩包跳页很慢，建议改用 CBZ/ZIP。</string>
-    <string name="error_multivolume">这是分卷压缩包</string>
-    <string name="error_input_password">输入密码</string>
-    <string name="password_hint">压缩包密码</string>
-    <string name="error_retry">重试</string>
-    <string name="error_back">返回</string>
-    <string name="error_skip">跳过此文件</string>
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">Follow System</string>
+    <string name="settings_language_zh_cn">简体中文</string>
+    <string name="settings_language_zh_tw">繁體中文</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_ja">日本語</string>
+    <string name="settings_virtual_series">Auto-split Multi-work Archives</string>
+    <string name="settings_virtual_series_desc">When off, each archive is treated as a single volume</string>
+    <string name="settings_enter_archive">Browse Archive Tree on Tap</string>
+    <string name="settings_enter_archive_desc">When off, tapping an archive opens reader/series directly (U3, on by default)</string>
+    <string name="settings_split_threshold">Split Confidence Threshold</string>
+    <string name="settings_threshold_high">High</string>
+    <string name="settings_threshold_medium">Medium</string>
+    <string name="settings_threshold_low">Low</string>
+    <string name="settings_lazy_import">On-Demand Import (SAF)</string>
+    <string name="settings_lazy_import_desc">On: initial scan reads metadata only (instant shelf); Off: imports everything upfront</string>
+    <string name="settings_library_dir">Library Folder</string>
+    <string name="settings_saf_authorized">Scoped Folder (SAF) · Authorized</string>
+    <string name="settings_btn_saf">Authorize Folder</string>
+    <string name="settings_btn_path">Enter Path</string>
+    <string name="settings_saf_tip">Scoped access requires minimal permissions: archives are cached on first open for fast paging; source files are never modified.</string>
+    <string name="settings_saf_switched">Switched to scoped folder mode</string>
+    <string name="settings_refresh">E-Ink Full Refresh</string>
+    <string name="settings_vendor_supported">%1$s · Vendor refresh API detected</string>
+    <string name="settings_vendor_fallback">%1$s · No public API, using standard redraw</string>
+    <string name="settings_refresh_off">Off</string>
+    <string name="settings_refresh_each">Every page</string>
+    <string name="settings_refresh_n6">Every 6 pages</string>
+    <string name="settings_refresh_n10">Every 10 pages</string>
+    <string name="settings_flash">Black-Screen Flash Fallback</string>
+    <string name="settings_flash_desc">Flash a full black frame on devices without a vendor refresh API (intense visual effect, off by default)</string>
+    <string name="settings_storage">Storage</string>
+    <string name="settings_storage_stats">Import cache %1$s · Cover cache %2$s · Volume cache %3$s</string>
+    <string name="settings_clear_import">Clear Import Cache</string>
+    <string name="settings_clear_import_done">Import and volume caches cleared</string>
+    <string name="settings_clear_cover">Clear Covers</string>
+    <string name="settings_clear_cover_done">Cover cache cleared; thumbnails regenerate on shelf</string>
+    <string name="settings_analytics">Local Usage Diagnostics</string>
+    <string name="settings_analytics_desc">Saved locally only (never uploaded); used for exporting diagnostic logs</string>
+    <string name="settings_analytics_count">%1$d events logged</string>
+    <string name="settings_export_diag">Export Logs</string>
+    <string name="settings_export_empty">No logs to export</string>
+    <string name="settings_export_subject">Moyue Comic Diagnostic Logs</string>
+    <string name="settings_export_failed">Export failed: %1$s</string>
+    <string name="settings_password">Archive Passwords</string>
+    <string name="settings_password_status">%1$s: %2$d remembered in memory (cleared on exit)</string>
+    <string name="settings_password_clear">Clear Remembered Passwords</string>
+    <string name="settings_privacy">Privacy: 100% local processing, no internet access, no filename uploads</string>
+    <string name="settings_version">Version %1$s · Moyue Comic</string>
 
-    <!-- 通用 -->
-    <string name="ok">确定</string>
-    <string name="cancel">取消</string>
+    <!-- Vendors -->
+    <string name="vendor_onyx">BOOX / Onyx</string>
+    <string name="vendor_ireader">iReader</string>
+    <string name="vendor_hisense">Hisense</string>
+    <string name="vendor_meebook">Meebook</string>
+    <string name="vendor_bigme">Bigme</string>
+    <string name="vendor_likebook">Likebook / Boyue</string>
+    <string name="vendor_other">Generic Device</string>
+
+    <!-- Permission Guide -->
+    <string name="perm_title">Storage Access Required</string>
+    <string name="perm_desc">Moyue reads local files strictly on your device without uploading or network access. Choose an access mode:</string>
+    <string name="perm_all_files">Allow All Files Access (Recommended)</string>
+    <string name="perm_saf">Authorize Single Folder (Minimal Access)</string>
+    <string name="perm_continue">Enter Shelf</string>
+    <string name="perm_not_granted">Storage permission not granted yet</string>
+    <string name="perm_saf_unsupported">Folder picker is not supported on this device</string>
+    <string name="perm_saf_granted">Folder authorized (scoped mode)</string>
+    <string name="perm_note">Note: Moyue works offline only. All-files access scans large comic libraries; scoped folder limits access to a single selected directory.</string>
+
+    <!-- Errors -->
+    <string name="error_title">Unable to Open File</string>
+    <string name="error_damaged">The file may be damaged and its directory could not be read.</string>
+    <string name="error_damaged_detail">The download may be incomplete or the archive structure is corrupted.</string>
+    <string name="error_encrypted">Encrypted archive or incorrect password.</string>
+    <string name="error_encrypted_detail">RAR / CBR passwords can be entered directly; for encrypted ZIP files, remove the password on a computer first.</string>
+    <string name="error_solid">Solid archives are slow for random page jumping; CBZ/ZIP is recommended.</string>
+    <string name="error_solid_detail">Solid compression requires sequential extraction from the start on every page jump.</string>
+    <string name="error_unsupported">Unsupported format</string>
+    <string name="error_unsupported_detail">Currently supports CBZ / ZIP / CBR / RAR4 / PDF. RAR5 archives should be converted to CBZ.</string>
+    <string name="error_multivolume">Multi-volume archive</string>
+    <string name="error_multivolume_detail">Please open from Volume 1 (.rar / .000.rar). In scoped SAF mode, use All-Files Access so sibling volumes can be loaded together.</string>
+    <string name="error_code">Error code: %1$s</string>
+    <string name="error_input_password">Enter Password</string>
+    <string name="password_hint">Archive password</string>
+    <string name="error_retry">Retry</string>
+    <string name="error_back">Back</string>
+    <string name="error_skip">Skip This File</string>
 </resources>

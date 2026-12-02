@@ -15,7 +15,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
+import androidx.core.os.LocaleListCompat
 import com.moyue.comic.data.Analytics
 import com.moyue.comic.data.CoverLoader
 import com.moyue.comic.data.PasswordStore
@@ -40,7 +42,7 @@ class SettingsActivity : AppCompatActivity() {
         root.setBackgroundColor(PAPER)
 
         val header = mkHeader(getString(com.moyue.comic.R.string.settings_title))
-        val back = mkText("返回", 12f, false, INK)
+        val back = mkText(getString(com.moyue.comic.R.string.back), 12f, false, INK)
         back.setPadding(dp(10), dp(6), dp(10), dp(6))
         back.setBackgroundColor(CHIP)
         back.setOnClickListener { finish() }
@@ -61,6 +63,54 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun render() {
         content.removeAllViews()
+
+        // 语言切换（应用内多语言：跟随系统 / 简体中文 / 繁體中文 / English / 日本語）
+        content.addView(mkSpace(12))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_language), 14f, true, INK))
+        content.addView(mkSpace(8))
+        val curTag = AppCompatDelegate.getApplicationLocales().let {
+            if (it.isEmpty) "" else it.toLanguageTags()
+        }
+        val activeLang = when {
+            curTag.isEmpty() -> ""
+            curTag.startsWith("zh-TW", true) || curTag.startsWith("zh-HK", true) ||
+                curTag.startsWith("zh-Hant", true) -> "zh-TW"
+            curTag.startsWith("zh", true) -> "zh-CN"
+            curTag.startsWith("ja", true) -> "ja"
+            curTag.startsWith("en", true) -> "en"
+            else -> ""
+        }
+        val langOptions = listOf(
+            "" to getString(com.moyue.comic.R.string.settings_language_system),
+            "zh-CN" to getString(com.moyue.comic.R.string.settings_language_zh_cn),
+            "zh-TW" to getString(com.moyue.comic.R.string.settings_language_zh_tw),
+            "en" to getString(com.moyue.comic.R.string.settings_language_en),
+            "ja" to getString(com.moyue.comic.R.string.settings_language_ja)
+        )
+        for (rowItems in langOptions.chunked(3)) {
+            val lrow = LinearLayout(this)
+            lrow.orientation = LinearLayout.HORIZONTAL
+            for ((tag, label) in rowItems) {
+                val on = tag == activeLang
+                val c = mkText(label, 12f, on, if (on) PAPER else INK)
+                c.gravity = Gravity.CENTER
+                c.setPadding(dp(4), dp(8), dp(4), dp(8))
+                c.setBackgroundColor(if (on) INK else CHIP)
+                c.setOnClickListener {
+                    if (tag != activeLang) {
+                        val locales = if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList()
+                        else LocaleListCompat.forLanguageTags(tag)
+                        AppCompatDelegate.setApplicationLocales(locales)
+                    }
+                }
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                lp.setMargins(dp(3), 0, dp(3), dp(6))
+                lrow.addView(c, lp)
+            }
+            content.addView(lrow)
+        }
+        content.addView(mkSpace(6))
+        content.addView(mkLine())
 
         // U3 开关：点压缩包进包内文件树（默认开）
         content.addView(switchRow(
@@ -91,7 +141,11 @@ class SettingsActivity : AppCompatActivity() {
         val chips = LinearLayout(this)
         chips.orientation = LinearLayout.HORIZONTAL
         val cur = Prefs.threshold(this)
-        for ((key, label) in listOf("high" to "高", "medium" to "中", "low" to "低")) {
+        for ((key, label) in listOf(
+            "high" to getString(com.moyue.comic.R.string.settings_threshold_high),
+            "medium" to getString(com.moyue.comic.R.string.settings_threshold_medium),
+            "low" to getString(com.moyue.comic.R.string.settings_threshold_low)
+        )) {
             val c = mkText(label, 13f, key == cur, if (key == cur) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(8), 0, dp(8))
@@ -121,11 +175,11 @@ class SettingsActivity : AppCompatActivity() {
 
         // 书库目录
         content.addView(mkSpace(14))
-        content.addView(mkText("书库目录", 14f, true, INK))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_library_dir), 14f, true, INK))
         content.addView(mkSpace(6))
         val isSaf = Prefs.isSafLibrary(this)
         rootLabel = mkText(
-            if (isSaf) "单目录授权（SAF）· 已授权" else Prefs.libraryRoot(this),
+            if (isSaf) getString(com.moyue.comic.R.string.settings_saf_authorized) else Prefs.libraryRoot(this),
             12f, false, INK2
         )
         content.addView(rootLabel)
@@ -133,16 +187,15 @@ class SettingsActivity : AppCompatActivity() {
 
         val btnRow = LinearLayout(this)
         btnRow.orientation = LinearLayout.HORIZONTAL
-        val bSaf = mkButton("授权单目录", false) { pickSafTree() }
+        val bSaf = mkButton(getString(com.moyue.comic.R.string.settings_btn_saf), false) { pickSafTree() }
         btnRow.addView(bSaf, LinearLayout.LayoutParams(0, dp(42), 1f))
-        val bEdit = mkButton("输入路径", false) { showRootDialog() }
+        val bEdit = mkButton(getString(com.moyue.comic.R.string.settings_btn_path), false) { showRootDialog() }
         btnRow.addView(bEdit, LinearLayout.LayoutParams(0, dp(42), 1f))
         content.addView(btnRow)
 
         content.addView(mkSpace(10))
         content.addView(mkText(
-            "单目录授权更小权限：首次打开会把包导入应用缓存（保证跳页速度），" +
-                "源文件不会被修改，也不会解压覆盖。",
+            getString(com.moyue.comic.R.string.settings_saf_tip),
             11f, false, INK2
         ))
 
@@ -152,8 +205,11 @@ class SettingsActivity : AppCompatActivity() {
         content.addView(mkSpace(12))
         content.addView(mkText(getString(com.moyue.comic.R.string.settings_refresh), 14f, true, INK))
         content.addView(mkSpace(4))
-        val vendorText = EinkRefresh.vendorName() +
-            if (EinkRefresh.hasVendorApi()) " · 已识别厂商全刷接口" else " · 无公开全刷接口，退化为重绘"
+        val vName = EinkRefresh.vendorName(this)
+        val vendorText = if (EinkRefresh.hasVendorApi())
+            getString(com.moyue.comic.R.string.settings_vendor_supported, vName)
+        else
+            getString(com.moyue.comic.R.string.settings_vendor_fallback, vName)
         content.addView(mkText(vendorText, 11f, false, INK2))
         content.addView(mkSpace(8))
         val rchips = LinearLayout(this)
@@ -164,7 +220,7 @@ class SettingsActivity : AppCompatActivity() {
             EinkRefresh.MODE_N6, EinkRefresh.MODE_EACH
         )) {
             val on = key == curRefresh
-            val c = mkText(EinkRefresh.modeLabel(key), 12f, on, if (on) PAPER else INK)
+            val c = mkText(EinkRefresh.modeLabel(this, key), 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(8), 0, dp(8))
             c.setBackgroundColor(if (on) INK else CHIP)
@@ -193,27 +249,30 @@ class SettingsActivity : AppCompatActivity() {
         content.addView(mkSpace(20))
         content.addView(mkLine())
         content.addView(mkSpace(12))
-        content.addView(mkText("存储", 14f, true, INK))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_storage), 14f, true, INK))
         content.addView(mkSpace(6))
         content.addView(mkText(
-            "导入缓存 ${fmtBytes(SafScanner.cacheBytes(this))} · " +
-                "封面缓存 ${fmtBytes(CoverLoader.cacheBytes(this))} · " +
-                "历史分卷缓存 ${fmtBytes(RarVolumes.cacheBytes())}",
+            getString(
+                com.moyue.comic.R.string.settings_storage_stats,
+                fmtBytes(SafScanner.cacheBytes(this)),
+                fmtBytes(CoverLoader.cacheBytes(this)),
+                fmtBytes(RarVolumes.cacheBytes())
+            ),
             12f, false, INK2
         ))
         content.addView(mkSpace(8))
         val cacheRow = LinearLayout(this)
         cacheRow.orientation = LinearLayout.HORIZONTAL
-        val bClearImport = mkButton("清空导入缓存", false) {
+        val bClearImport = mkButton(getString(com.moyue.comic.R.string.settings_clear_import), false) {
             SafScanner.clearCache(this)
             RarVolumes.clearCache()
-            Toast.makeText(this, "导入缓存与历史分卷缓存已清空", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(com.moyue.comic.R.string.settings_clear_import_done), Toast.LENGTH_SHORT).show()
             render()
         }
         cacheRow.addView(bClearImport, LinearLayout.LayoutParams(0, dp(42), 1f))
-        val bClearCover = mkButton("清空封面", false) {
+        val bClearCover = mkButton(getString(com.moyue.comic.R.string.settings_clear_cover), false) {
             CoverLoader.clear(this)
-            Toast.makeText(this, "封面缓存已清空，返回书架会重新生成", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(com.moyue.comic.R.string.settings_clear_cover_done), Toast.LENGTH_SHORT).show()
             render()
         }
         cacheRow.addView(bClearCover, LinearLayout.LayoutParams(0, dp(42), 1f))
@@ -224,8 +283,8 @@ class SettingsActivity : AppCompatActivity() {
         content.addView(mkLine())
         content.addView(mkSpace(12))
         content.addView(switchRow(
-            "记录本地使用统计",
-            "只写在本机，不联网、不上传；用于导出诊断日志排查问题",
+            getString(com.moyue.comic.R.string.settings_analytics),
+            getString(com.moyue.comic.R.string.settings_analytics_desc),
             Prefs.analytics(this)
         ) {
             Prefs.setAnalytics(this, it)
@@ -233,15 +292,15 @@ class SettingsActivity : AppCompatActivity() {
         })
         content.addView(mkSpace(6))
         val diagCount = Analytics.lineCount(this)
-        content.addView(mkText("已记录 $diagCount 条事件", 11f, false, INK2))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_analytics_count, diagCount), 11f, false, INK2))
         content.addView(mkSpace(8))
         val diagRow = LinearLayout(this)
         diagRow.orientation = LinearLayout.HORIZONTAL
-        val bExport = mkButton("导出诊断日志", false) { exportDiag() }
+        val bExport = mkButton(getString(com.moyue.comic.R.string.settings_export_diag), false) { exportDiag() }
         diagRow.addView(bExport, LinearLayout.LayoutParams(0, dp(42), 1f))
-        val bClearDiag = mkButton("清空", false) {
+        val bClearDiag = mkButton(getString(com.moyue.comic.R.string.clear), false) {
             Analytics.clear(this)
-            Toast.makeText(this, "已清空", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(com.moyue.comic.R.string.cleared), Toast.LENGTH_SHORT).show()
             render()
         }
         diagRow.addView(bClearDiag, LinearLayout.LayoutParams(0, dp(42), 1f))
@@ -250,15 +309,18 @@ class SettingsActivity : AppCompatActivity() {
         // 压缩包密码：只存在内存，退出即失效
         content.addView(mkSpace(16))
         content.addView(mkText(
-            getString(com.moyue.comic.R.string.settings_password) +
-                "：已记住 ${PasswordStore.count()} 个（仅本次运行，退出即清空）",
+            getString(
+                com.moyue.comic.R.string.settings_password_status,
+                getString(com.moyue.comic.R.string.settings_password),
+                PasswordStore.count()
+            ),
             11f, false, INK2
         ))
         if (PasswordStore.count() > 0) {
             content.addView(mkSpace(6))
-            content.addView(mkButton("清除已记住的密码", false) {
+            content.addView(mkButton(getString(com.moyue.comic.R.string.settings_password_clear), false) {
                 PasswordStore.clear()
-                Toast.makeText(this, "已清除", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(com.moyue.comic.R.string.cleared), Toast.LENGTH_SHORT).show()
                 render()
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)))
         }
@@ -268,13 +330,16 @@ class SettingsActivity : AppCompatActivity() {
         content.addView(mkSpace(12))
         content.addView(mkText(getString(com.moyue.comic.R.string.settings_privacy), 11f, false, INK2))
         content.addView(mkSpace(6))
-        content.addView(mkText("版本 1.2-L3 · 墨阅漫画", 11f, false, INK2))
+        val verName = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.3.0"
+        }.getOrDefault("1.3.0")
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_version, verName), 11f, false, INK2))
     }
 
     private fun exportDiag() {
         val f = Analytics.export(this)
         if (f == null) {
-            Toast.makeText(this, "暂无日志可导出", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(com.moyue.comic.R.string.settings_export_empty), Toast.LENGTH_SHORT).show()
             return
         }
         try {
@@ -282,12 +347,16 @@ class SettingsActivity : AppCompatActivity() {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "墨阅漫画诊断日志")
+                putExtra(Intent.EXTRA_SUBJECT, getString(com.moyue.comic.R.string.settings_export_subject))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(send, "导出诊断日志"))
+            startActivity(Intent.createChooser(send, getString(com.moyue.comic.R.string.settings_export_diag)))
         } catch (e: Exception) {
-            Toast.makeText(this, "导出失败：${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                getString(com.moyue.comic.R.string.settings_export_failed, e.message ?: ""),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -319,7 +388,7 @@ class SettingsActivity : AppCompatActivity() {
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             startActivityForResult(i, 2001)
         } catch (e: Exception) {
-            Toast.makeText(this, "当前设备不支持目录选择", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(com.moyue.comic.R.string.perm_saf_unsupported), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -335,7 +404,7 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setSafTreeUri(this, uri.toString())
             Prefs.setLibraryRoot(this, uri.toString())
             Analytics.log(this, "setting_toggle", "mode" to "saf_root")
-            Toast.makeText(this, "已切换为单目录授权模式", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(com.moyue.comic.R.string.settings_saf_switched), Toast.LENGTH_SHORT).show()
             render()
         }
     }
@@ -347,9 +416,9 @@ class SettingsActivity : AppCompatActivity() {
         input.inputType = InputType.TYPE_CLASS_TEXT
         input.setPadding(dp(12), dp(10), dp(12), dp(10))
         AlertDialog.Builder(this)
-            .setTitle("书库目录")
+            .setTitle(com.moyue.comic.R.string.settings_library_dir)
             .setView(input)
-            .setPositiveButton("保存") { _, _ ->
+            .setPositiveButton(com.moyue.comic.R.string.save) { _, _ ->
                 val v = input.text.toString().trim()
                 if (v.isNotEmpty()) {
                     Prefs.setLibraryRoot(this, v)

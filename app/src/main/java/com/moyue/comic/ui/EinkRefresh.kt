@@ -1,10 +1,12 @@
 package com.moyue.comic.ui
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import com.moyue.comic.R
 
 /**
  * 墨水屏全刷桥。
@@ -47,6 +49,16 @@ object EinkRefresh {
             m.contains("likebook") || m.contains("boyue") -> Vendor.LIKEBOOK
             else -> Vendor.OTHER
         }
+    }
+
+    fun vendorName(ctx: Context): String = when (vendor()) {
+        Vendor.ONYX -> ctx.getString(R.string.vendor_onyx)
+        Vendor.IREADER -> ctx.getString(R.string.vendor_ireader)
+        Vendor.HISENSE -> ctx.getString(R.string.vendor_hisense)
+        Vendor.MEEBOOK -> ctx.getString(R.string.vendor_meebook)
+        Vendor.BIGME -> ctx.getString(R.string.vendor_bigme)
+        Vendor.LIKEBOOK -> ctx.getString(R.string.vendor_likebook)
+        Vendor.OTHER -> ctx.getString(R.string.vendor_other)
     }
 
     fun vendorName(): String = when (vendor()) {
@@ -159,6 +171,13 @@ object EinkRefresh {
         MODE_N10 -> pageNo > 0 && pageNo % 10 == 0
         MODE_N6 -> pageNo > 0 && pageNo % 6 == 0
         else -> false
+    }
+
+    fun modeLabel(ctx: Context, key: String): String = when (key) {
+        MODE_OFF -> ctx.getString(R.string.settings_refresh_off)
+        MODE_EACH -> ctx.getString(R.string.settings_refresh_each)
+        MODE_N10 -> ctx.getString(R.string.settings_refresh_n10)
+        else -> ctx.getString(R.string.settings_refresh_n6)
     }
 
     fun modeLabel(key: String): String = when (key) {

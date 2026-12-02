@@ -46,8 +46,8 @@ class SeriesActivity : AppCompatActivity() {
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(PAPER)
 
-        val header = mkHeader(series.title)
-        val back = mkText("返回", 12f, false, INK)
+        val header = mkHeader(displaySeriesTitle(series.title))
+        val back = mkText(getString(com.moyue.comic.R.string.back), 12f, false, INK)
         back.setPadding(dp(10), dp(6), dp(10), dp(6))
         back.setBackgroundColor(CHIP)
         back.setOnClickListener { finish() }
@@ -72,10 +72,11 @@ class SeriesActivity : AppCompatActivity() {
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
 
+        val shownTitle = displaySeriesTitle(series.title)
         val cover = CoverView(this)
         val p = ProgressStore.getWork(this, series.packageId, series.seriesId)
-        cover.title = series.title
-        cover.badge = if (series.workCount > 1) "同包" else ""
+        cover.title = shownTitle
+        cover.badge = if (series.workCount > 1) getString(com.moyue.comic.R.string.badge_same_package) else ""
         cover.ratio = if (p != null && p.hasProgress) p.ratio else -1f
         top.addView(cover, LinearLayout.LayoutParams(dp(110), dp(150)))
 
@@ -88,28 +89,30 @@ class SeriesActivity : AppCompatActivity() {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(14), 0, 0, 0)
-        col.addView(mkText(series.title, 17f, true, INK))
+        col.addView(mkText(shownTitle, 17f, true, INK))
         col.addView(mkSpace(6))
         val info = StringBuilder()
-        info.append("${series.pageCount} 页")
+        info.append(getString(com.moyue.comic.R.string.series_info_pages, series.pageCount))
         info.append(" · ").append(if (series.format == "pdf") "PDF" else series.format.uppercase())
-        if (series.workCount > 1) info.append(" · 同包 ${series.workCount} 部")
+        if (series.workCount > 1) info.append(getString(com.moyue.comic.R.string.series_info_multi, series.workCount))
         col.addView(mkText(info.toString(), 12f, false, INK2))
         col.addView(mkSpace(4))
         col.addView(mkText(
-            if (p != null && p.hasProgress) "进度：读到 ${p.pageIndex}/${p.totalPages} 页" else "尚未开始",
+            if (p != null && p.hasProgress)
+                getString(com.moyue.comic.R.string.series_progress_detail, p.pageIndex, p.totalPages)
+            else getString(com.moyue.comic.R.string.series_not_started),
             12f, false, INK2
         ))
         col.addView(mkSpace(8))
-        val pkgName = if (series.isSaf) "已授权目录内的压缩包"
+        val pkgName = if (series.isSaf) getString(com.moyue.comic.R.string.series_saf_archive)
         else File(series.packagePath).name
-        col.addView(mkText("来源包：" + pkgName, 11f, false, INK2))
+        col.addView(mkText(getString(com.moyue.comic.R.string.series_source_package, pkgName), 11f, false, INK2))
 
         // RAR 固实包一次性告知跳页代价（不弹窗，不阻断）
         if (series.isSolidFormat) {
             col.addView(mkSpace(6))
             col.addView(mkText(
-                "RAR 包：跳页可能需要顺序解压，首次跳转较慢",
+                getString(com.moyue.comic.R.string.series_solid_tip),
                 11f, false, INK2
             ))
         }
@@ -121,7 +124,9 @@ class SeriesActivity : AppCompatActivity() {
         val startIdx = if (p != null && p.hasProgress) (p.pageIndex - 1).coerceAtLeast(0) else 0
         val btnRow = LinearLayout(this)
         btnRow.orientation = LinearLayout.HORIZONTAL
-        val bContinue = mkButton(if (p != null && p.hasProgress) "继续阅读" else "开始阅读") {
+        val bContinue = mkButton(
+            getString(if (p != null && p.hasProgress) com.moyue.comic.R.string.series_continue_reading else com.moyue.comic.R.string.series_start_reading)
+        ) {
             openReader(startIdx)
         }
         btnRow.addView(bContinue, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -129,7 +134,7 @@ class SeriesActivity : AppCompatActivity() {
 
         if (series.workCount > 1 || series.innerRoot.isNotEmpty() || series.format != "pdf") {
             content.addView(mkSpace(10))
-            val bTree = mkButton("进入包内文件树", false) { openTree() }
+            val bTree = mkButton(getString(com.moyue.comic.R.string.series_open_tree), false) { openTree() }
             content.addView(bTree, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
             ))
@@ -144,7 +149,7 @@ class SeriesActivity : AppCompatActivity() {
             .filter { it.packageId == series.packageId && it.seriesId != series.seriesId }
             .sortedWith(Comparator<VirtualSeries> { a, b -> ArchiveEngine.compareNatural(a.title, b.title) })
         if (others.isEmpty()) {
-            content.addView(mkText("该包内暂无其他作品", 12f, false, INK2))
+            content.addView(mkText(getString(com.moyue.comic.R.string.series_no_other_works), 12f, false, INK2))
         } else {
             for (o in others) {
                 content.addView(buildOtherRow(o))
@@ -159,9 +164,10 @@ class SeriesActivity : AppCompatActivity() {
         row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(0, dp(10), 0, dp(10))
 
+        val shownTitle = displaySeriesTitle(o.title)
         val cover = CoverView(this)
         val p = ProgressStore.getWork(this, o.packageId, o.seriesId)
-        cover.title = o.title
+        cover.title = shownTitle
         cover.ratio = if (p != null && p.hasProgress) p.ratio else -1f
         row.addView(cover, LinearLayout.LayoutParams(dp(40), dp(54)))
         cover.tag = o.seriesId
@@ -172,14 +178,16 @@ class SeriesActivity : AppCompatActivity() {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(12), 0, 0, 0)
-        col.addView(mkText(o.title, 14f, false, INK))
+        col.addView(mkText(shownTitle, 14f, false, INK))
         col.addView(mkSpace(3))
         col.addView(mkText(
-            if (p != null && p.hasProgress) "读到 ${p.pageIndex}/${p.totalPages}" else "${o.pageCount} 页",
+            if (p != null && p.hasProgress)
+                getString(com.moyue.comic.R.string.library_progress_pages, p.pageIndex, p.totalPages)
+            else getString(com.moyue.comic.R.string.library_page_count, o.pageCount),
             11f, false, INK2
         ))
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(mkText("打开", 12f, false, INK))
+        row.addView(mkText(getString(com.moyue.comic.R.string.open), 12f, false, INK))
         row.setOnClickListener {
             startActivity(Intent(this, SeriesActivity::class.java)
                 .putExtra("seriesId", o.seriesId))

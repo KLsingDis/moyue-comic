@@ -147,7 +147,7 @@ class ReaderActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        loading = mkText("加载中…", 13f, false, INK2)
+        loading = mkText(getString(com.moyue.comic.R.string.loading), 13f, false, INK2)
         loading.gravity = Gravity.CENTER
         val lpL = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -175,7 +175,7 @@ class ReaderActivity : AppCompatActivity() {
         topBar.setBackgroundColor(PAPER)
         topBar.setPadding(dp(12), dp(8), dp(12), dp(8))
 
-        val back = mkText("‹ 返回", 14f, false, INK)
+        val back = mkText(getString(com.moyue.comic.R.string.back_arrow), 14f, false, INK)
         back.setPadding(dp(6), dp(4), dp(10), dp(4))
         back.setOnClickListener {
             saveProgress(true)
@@ -183,7 +183,7 @@ class ReaderActivity : AppCompatActivity() {
         }
         topBar.addView(back)
 
-        val title = mkText(series.title, 13f, false, INK2)
+        val title = mkText(displaySeriesTitle(series.title), 13f, false, INK2)
         title.maxLines = 1
         topBar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 

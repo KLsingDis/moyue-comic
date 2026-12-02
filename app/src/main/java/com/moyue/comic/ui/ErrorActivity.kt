@@ -41,28 +41,27 @@ class ErrorActivity : AppCompatActivity() {
         val (title, detail, code) = when (kind) {
             ErrKind.DAMAGED -> Triple(
                 getString(com.moyue.comic.R.string.error_damaged),
-                "可能是下载不完整，或压缩包结构损坏。",
+                getString(com.moyue.comic.R.string.error_damaged_detail),
                 "ERR_DAMAGED"
             )
             ErrKind.ENCRYPTED -> Triple(
                 getString(com.moyue.comic.R.string.error_encrypted),
-                "RAR / CBR 可以直接输入密码；ZIP 加密包请先在电脑上移除密码再打包。",
+                getString(com.moyue.comic.R.string.error_encrypted_detail),
                 "ERR_ENCRYPTED"
             )
             ErrKind.SOLID -> Triple(
                 getString(com.moyue.comic.R.string.error_solid),
-                "固实压缩包跳页需从头顺序解压，体验很差。",
+                getString(com.moyue.comic.R.string.error_solid_detail),
                 "ERR_SOLID_RAR"
             )
             ErrKind.UNSUPPORTED -> Triple(
-                "暂不支持该格式",
-                "当前版本支持 CBZ / ZIP / CBR / RAR / PDF。若为加密包，请移除密码后重试。",
+                getString(com.moyue.comic.R.string.error_unsupported),
+                getString(com.moyue.comic.R.string.error_unsupported_detail),
                 "ERR_UNSUPPORTED"
             )
             ErrKind.MULTIVOLUME -> Triple(
                 getString(com.moyue.comic.R.string.error_multivolume),
-                "请从第 1 卷（主卷 .rar）打开。RAR5 的 .partN 分卷需要先合并，" +
-                    "或转成 CBZ 后再放入书库；旧式 .r00/.r01 分卷由墨阅自动合并，无需处理。",
+                getString(com.moyue.comic.R.string.error_multivolume_detail),
                 "ERR_MULTIVOLUME"
             )
         }
@@ -73,7 +72,7 @@ class ErrorActivity : AppCompatActivity() {
         root.addView(mkSpace(8))
         root.addView(mkText(detail, 12f, false, INK2))
         root.addView(mkSpace(8))
-        root.addView(mkText("原因码：$code", 11f, false, INK2))
+        root.addView(mkText(getString(com.moyue.comic.R.string.error_code, code), 11f, false, INK2))
 
         root.addView(mkSpace(28))
 

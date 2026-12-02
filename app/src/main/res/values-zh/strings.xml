@@ -1,0 +1,168 @@
+<resources>
+    <string name="app_name">墨阅漫画</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_library">书架</string>
+    <string name="tab_browse">浏览</string>
+    <string name="tab_settings">设置</string>
+
+    <!-- 通用 -->
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+    <string name="save">保存</string>
+    <string name="back">返回</string>
+    <string name="back_arrow">‹ 返回</string>
+    <string name="back_up">返回上级</string>
+    <string name="open">打开</string>
+    <string name="clear">清空</string>
+    <string name="cleared">已清空</string>
+    <string name="loading">加载中…</string>
+    <string name="folder">文件夹</string>
+    <string name="other_group">其他</string>
+
+    <!-- 书架 -->
+    <string name="library_title">我的书架</string>
+    <string name="library_empty">还没有漫画，去「浏览」添加一个文件夹吧</string>
+    <string name="library_view_grid">网格视图</string>
+    <string name="library_view_list">列表视图</string>
+    <string name="badge_same_package">同包</string>
+    <string name="library_pending">待导入 · 点开即导入</string>
+    <string name="library_importing">正在导入《%1$s》…</string>
+    <string name="library_import_failed">导入《%1$s》失败</string>
+    <string name="library_lazy_mode">单目录授权 · 按需导入（首扫只读目录，打开某包时才导入）</string>
+    <string name="library_saf_mode">单目录授权模式 · 首次打开会把压缩包导入本地缓存以保证跳页速度</string>
+    <string name="library_lazy_count">共 %1$d 部 · 按需导入</string>
+    <string name="library_saf_count">单目录授权 · %1$d 部作品</string>
+    <string name="library_file_count">%1$s · %2$d 部作品</string>
+    <string name="library_progress_pages">读到 %1$d/%2$d 页</string>
+    <string name="library_page_count">%1$d 页</string>
+    <string name="library_page_count_multi">%1$d 页 · 共 %2$d 部同包</string>
+
+    <!-- 浏览 -->
+    <string name="browse_saf_root">已授权目录</string>
+    <string name="browse_enter">进入</string>
+    <string name="browse_open_tree">进包内</string>
+    <string name="browse_read">开读</string>
+    <string name="browse_tag_archive">压缩包</string>
+    <string name="browse_tag_cbr">CBR</string>
+    <string name="browse_tag_pdf">PDF</string>
+    <string name="browse_tag_other">其他</string>
+
+    <!-- 系列页 -->
+    <string name="series_source_package">来源包：%1$s</string>
+    <string name="series_saf_archive">已授权目录内的压缩包</string>
+    <string name="series_other_works">同包其他作品</string>
+    <string name="series_no_other_works">该包内暂无其他作品</string>
+    <string name="series_open_tree">进入包内文件树</string>
+    <string name="series_start_reading">开始阅读</string>
+    <string name="series_continue_reading">继续阅读</string>
+    <string name="series_not_started">尚未开始</string>
+    <string name="series_progress_detail">进度：读到 %1$d/%2$d 页</string>
+    <string name="series_info_pages">%1$d 页</string>
+    <string name="series_info_multi"> · 同包 %1$d 部</string>
+    <string name="series_solid_tip">RAR 包：跳页可能需要顺序解压，首次跳转较慢</string>
+
+    <!-- 阅读器 -->
+    <string name="reader_page">第 %1$d / %2$d 页</string>
+    <string name="reader_solid_hint">固实压缩包，正在重新定位（约 3–8 秒）</string>
+    <string name="reader_stream_hint">按需解码：仅加载当前页与后 2 页</string>
+
+    <!-- 包内文件树 -->
+    <string name="tree_title">包内文件</string>
+    <string name="tree_switch_to_series">切到作品视图</string>
+    <string name="tree_folder">文件夹</string>
+    <string name="tree_pages">%1$d 页</string>
+    <string name="tree_read_badge">已读</string>
+    <string name="tree_solid_suffix">   · 固实包：跳页需顺序解压</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_language">界面语言 / Language</string>
+    <string name="settings_language_system">跟随系统</string>
+    <string name="settings_language_zh_cn">简体中文</string>
+    <string name="settings_language_zh_tw">繁體中文</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_ja">日本語</string>
+    <string name="settings_virtual_series">虚拟系列自动拆分</string>
+    <string name="settings_virtual_series_desc">关闭则多作品包按单卷处理</string>
+    <string name="settings_enter_archive">点压缩包进入包内文件树</string>
+    <string name="settings_enter_archive_desc">关闭则直接按作品/单卷开读（U3 开关，默认开）</string>
+    <string name="settings_split_threshold">拆分置信度阈值</string>
+    <string name="settings_threshold_high">高</string>
+    <string name="settings_threshold_medium">中</string>
+    <string name="settings_threshold_low">低</string>
+    <string name="settings_lazy_import">按需导入（单目录授权）</string>
+    <string name="settings_lazy_import_desc">开：首扫只读目录，点开某包才导入（书架秒开）；关：首扫全量导入，一次到位但很慢</string>
+    <string name="settings_library_dir">书库目录</string>
+    <string name="settings_saf_authorized">单目录授权（SAF）· 已授权</string>
+    <string name="settings_btn_saf">授权单目录</string>
+    <string name="settings_btn_path">输入路径</string>
+    <string name="settings_saf_tip">单目录授权更小权限：首次打开会把包导入应用缓存（保证跳页速度），源文件不会被修改，也不会解压覆盖。</string>
+    <string name="settings_saf_switched">已切换为单目录授权模式</string>
+    <string name="settings_refresh">墨水屏全刷</string>
+    <string name="settings_vendor_supported">%1$s · 已识别厂商全刷接口</string>
+    <string name="settings_vendor_fallback">%1$s · 无公开全刷接口，退化为重绘</string>
+    <string name="settings_refresh_off">关闭</string>
+    <string name="settings_refresh_each">每页</string>
+    <string name="settings_refresh_n6">每 6 页</string>
+    <string name="settings_refresh_n10">每 10 页</string>
+    <string name="settings_flash">无厂商接口时黑白闪屏</string>
+    <string name="settings_flash_desc">部分设备没有公开全刷接口，用一帧纯黑强制整屏重画（观感较强，默认关）</string>
+    <string name="settings_storage">存储</string>
+    <string name="settings_storage_stats">导入缓存 %1$s · 封面缓存 %2$s · 历史分卷缓存 %3$s</string>
+    <string name="settings_clear_import">清空导入缓存</string>
+    <string name="settings_clear_import_done">导入缓存与历史分卷缓存已清空</string>
+    <string name="settings_clear_cover">清空封面</string>
+    <string name="settings_clear_cover_done">封面缓存已清空，返回书架会重新生成</string>
+    <string name="settings_analytics">记录本地使用统计</string>
+    <string name="settings_analytics_desc">只写在本机，不联网、不上传；用于导出诊断日志排查问题</string>
+    <string name="settings_analytics_count">已记录 %1$d 条事件</string>
+    <string name="settings_export_diag">导出诊断日志</string>
+    <string name="settings_export_empty">暂无日志可导出</string>
+    <string name="settings_export_subject">墨阅漫画诊断日志</string>
+    <string name="settings_export_failed">导出失败：%1$s</string>
+    <string name="settings_password">压缩包密码</string>
+    <string name="settings_password_status">%1$s：已记住 %2$d 个（仅本次运行，退出即清空）</string>
+    <string name="settings_password_clear">清除已记住的密码</string>
+    <string name="settings_privacy">隐私：全部本地处理，默认不联网、不上传文件名</string>
+    <string name="settings_version">版本 %1$s · 墨阅漫画</string>
+
+    <!-- 厂商名称 -->
+    <string name="vendor_onyx">BOOX / Onyx</string>
+    <string name="vendor_ireader">掌阅 iReader</string>
+    <string name="vendor_hisense">海信</string>
+    <string name="vendor_meebook">Meebook</string>
+    <string name="vendor_bigme">Bigme</string>
+    <string name="vendor_likebook">Likebook / 博阅</string>
+    <string name="vendor_other">通用设备</string>
+
+    <!-- 授权引导 -->
+    <string name="perm_title">需要访问你的漫画文件</string>
+    <string name="perm_desc">墨阅只在你的设备上读取本地文件，不上传、不联网。请选择授权方式：</string>
+    <string name="perm_all_files">允许访问所有文件（推荐）</string>
+    <string name="perm_saf">仅授权单个目录（更小权限）</string>
+    <string name="perm_continue">进入书架</string>
+    <string name="perm_not_granted">尚未获得文件访问权限</string>
+    <string name="perm_saf_unsupported">当前设备不支持目录选择</string>
+    <string name="perm_saf_granted">已授权该目录（单目录模式）</string>
+    <string name="perm_note">说明：墨阅只在本机读取漫画文件，绝不上传、不联网。所有文件访问用于扫描大目录；单目录授权更小权限，但仅能扫描你选中的那一个目录。</string>
+
+    <!-- 错误页 -->
+    <string name="error_title">无法打开这个文件</string>
+    <string name="error_damaged">文件可能已损坏，无法读取目录结构。</string>
+    <string name="error_damaged_detail">可能是下载不完整，或压缩包结构损坏。</string>
+    <string name="error_encrypted">这是加密压缩包，或密码不正确。</string>
+    <string name="error_encrypted_detail">RAR / CBR 可以直接输入密码；ZIP 加密包请先在电脑上移除密码再打包。</string>
+    <string name="error_solid">固实压缩包跳页很慢，建议改用 CBZ/ZIP。</string>
+    <string name="error_solid_detail">固实压缩包跳页需从头顺序解压，体验很差。</string>
+    <string name="error_unsupported">暂不支持该格式</string>
+    <string name="error_unsupported_detail">当前版本支持 CBZ / ZIP / CBR / RAR4 / PDF。若为 RAR5，请先转成 CBZ 后重试。</string>
+    <string name="error_multivolume">这是分卷压缩包</string>
+    <string name="error_multivolume_detail">请从第 1 卷（主卷 .rar）打开。RAR5 的 .partN 分卷需要先合并，或转成 CBZ 后再放入书库；旧式 .r00/.r01 分卷由墨阅自动合并，无需处理。</string>
+    <string name="error_code">原因码：%1$s</string>
+    <string name="error_input_password">输入密码</string>
+    <string name="password_hint">压缩包密码</string>
+    <string name="error_retry">重试</string>
+    <string name="error_back">返回</string>
+    <string name="error_skip">跳过此文件</string>
+</resources>

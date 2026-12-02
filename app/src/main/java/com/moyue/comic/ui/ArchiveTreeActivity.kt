@@ -101,7 +101,7 @@ class ArchiveTreeActivity : AppCompatActivity() {
         header.addView(toSeries)
         root.addView(header)
 
-        val up = mkText("返回上级", 12f, false, INK)
+        val up = mkText(getString(com.moyue.comic.R.string.back_up), 12f, false, INK)
         up.setPadding(dp(16), 0, dp(16), dp(8))
         up.setOnClickListener {
             if (prefix.isNotEmpty()) {
@@ -165,7 +165,7 @@ class ArchiveTreeActivity : AppCompatActivity() {
     private fun render() {
         val base = packageFile.name
         crumb.text = base + (if (prefix.isEmpty()) " /" else " / " + prefix) +
-            if (solid) "   · 固实包：跳页需顺序解压" else ""
+            if (solid) getString(com.moyue.comic.R.string.tree_solid_suffix) else ""
         val dirs = LinkedHashSet<String>()
         val files = ArrayList<String>()
         for (n in names) {
@@ -175,11 +175,13 @@ class ArchiveTreeActivity : AppCompatActivity() {
             if (slash >= 0) dirs.add(rest.substring(0, slash)) else files.add(n)
         }
         val rows = ArrayList<TreeRow>()
+        val folderLabel = getString(com.moyue.comic.R.string.tree_folder)
+        val readLabel = getString(com.moyue.comic.R.string.tree_read_badge)
         dirs.sortedWith(Comparator<String> { a, b -> ArchiveEngine.compareNatural(a, b) })
-            .forEach { rows.add(TreeRow(it, true, "文件夹", "", null)) }
+            .forEach { rows.add(TreeRow(it, true, folderLabel, "", null)) }
         files.forEach { n ->
             val read = ProgressStore.isEntryRead(this, pkgId, n)
-            rows.add(TreeRow(n.substringAfterLast('/'), false, "", if (read) "已读" else "", n))
+            rows.add(TreeRow(n.substringAfterLast('/'), false, "", if (read) readLabel else "", n))
         }
         adapter.submit(rows)
     }

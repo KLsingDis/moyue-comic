@@ -26,6 +26,10 @@ val CHIP: Int = Color.parseColor("#EEEEEE")
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+/** 将内部兜底分组名映射为当前语言展示文本 */
+fun Context.displaySeriesTitle(title: String): String =
+    if (title == "其他") getString(com.moyue.comic.R.string.other_group) else title
+
 fun Context.mkText(
     s: CharSequence,
     size: Float = 14f,

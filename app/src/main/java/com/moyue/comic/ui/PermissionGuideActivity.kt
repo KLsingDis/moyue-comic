@@ -49,7 +49,7 @@ class PermissionGuideActivity : AppCompatActivity() {
             if (hasAccess()) {
                 startActivity(Intent(this, LibraryActivity::class.java))
             } else {
-                Toast.makeText(this, "尚未获得文件访问权限", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(com.moyue.comic.R.string.perm_not_granted), Toast.LENGTH_SHORT).show()
             }
             finish()
         }
@@ -59,8 +59,7 @@ class PermissionGuideActivity : AppCompatActivity() {
 
         root.addView(mkSpace(20))
         root.addView(mkText(
-            "说明：墨阅只在本机读取漫画文件，绝不上传、不联网。所有文件访问用于扫描大目录；" +
-                "单目录授权更小权限，但仅能扫描你选中的那一个目录。",
+            getString(com.moyue.comic.R.string.perm_note),
             11f, false, INK2
         ))
         return root
@@ -97,7 +96,7 @@ class PermissionGuideActivity : AppCompatActivity() {
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             startActivityForResult(i, 1002)
         } catch (e: Exception) {
-            Toast.makeText(this, "当前设备不支持目录选择", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(com.moyue.comic.R.string.perm_saf_unsupported), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -115,7 +114,7 @@ class PermissionGuideActivity : AppCompatActivity() {
                 Prefs.setSafTreeUri(this, uri.toString())
                 Prefs.setLibraryRoot(this, uri.toString())
                 Analytics.log(this, "setting_toggle", "mode" to "saf_root", "src" to "guide")
-                Toast.makeText(this, "已授权该目录（单目录模式）", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(com.moyue.comic.R.string.perm_saf_granted), Toast.LENGTH_SHORT).show()
                 startActivity(Intent(this, LibraryActivity::class.java))
                 finish()
             }

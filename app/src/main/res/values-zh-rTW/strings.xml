@@ -1,0 +1,168 @@
+<resources>
+    <string name="app_name">墨閱漫畫</string>
+
+    <!-- 底部導航 -->
+    <string name="tab_library">書架</string>
+    <string name="tab_browse">瀏覽</string>
+    <string name="tab_settings">設定</string>
+
+    <!-- 通用 -->
+    <string name="ok">確定</string>
+    <string name="cancel">取消</string>
+    <string name="save">儲存</string>
+    <string name="back">返回</string>
+    <string name="back_arrow">‹ 返回</string>
+    <string name="back_up">返回上層</string>
+    <string name="open">開啟</string>
+    <string name="clear">清空</string>
+    <string name="cleared">已清空</string>
+    <string name="loading">載入中…</string>
+    <string name="folder">資料夾</string>
+    <string name="other_group">其他</string>
+
+    <!-- 書架 -->
+    <string name="library_title">我的書架</string>
+    <string name="library_empty">還沒有漫畫，去「瀏覽」新增一個資料夾吧</string>
+    <string name="library_view_grid">網格檢視</string>
+    <string name="library_view_list">清單檢視</string>
+    <string name="badge_same_package">同包</string>
+    <string name="library_pending">待匯入 · 點開即匯入</string>
+    <string name="library_importing">正在匯入《%1$s》…</string>
+    <string name="library_import_failed">匯入《%1$s》失敗</string>
+    <string name="library_lazy_mode">單目錄授權 · 按需匯入（首次掃描僅讀目錄，開啟時才匯入）</string>
+    <string name="library_saf_mode">單目錄授權模式 · 首次開啟會將壓縮檔匯入本機快取以確保跳頁速度</string>
+    <string name="library_lazy_count">共 %1$d 部 · 按需匯入</string>
+    <string name="library_saf_count">單目錄授權 · %1$d 部作品</string>
+    <string name="library_file_count">%1$s · %2$d 部作品</string>
+    <string name="library_progress_pages">讀到 %1$d/%2$d 頁</string>
+    <string name="library_page_count">%1$d 頁</string>
+    <string name="library_page_count_multi">%1$d 頁 · 共 %2$d 部同包</string>
+
+    <!-- 瀏覽 -->
+    <string name="browse_saf_root">已授權目錄</string>
+    <string name="browse_enter">進入</string>
+    <string name="browse_open_tree">進包內</string>
+    <string name="browse_read">開讀</string>
+    <string name="browse_tag_archive">壓縮檔</string>
+    <string name="browse_tag_cbr">CBR</string>
+    <string name="browse_tag_pdf">PDF</string>
+    <string name="browse_tag_other">其他</string>
+
+    <!-- 系列頁 -->
+    <string name="series_source_package">來源檔：%1$s</string>
+    <string name="series_saf_archive">已授權目錄內的壓縮檔</string>
+    <string name="series_other_works">同包其他作品</string>
+    <string name="series_no_other_works">該包內暫無其他作品</string>
+    <string name="series_open_tree">進入包內檔案樹</string>
+    <string name="series_start_reading">開始閱讀</string>
+    <string name="series_continue_reading">繼續閱讀</string>
+    <string name="series_not_started">尚未開始</string>
+    <string name="series_progress_detail">進度：讀到 %1$d/%2$d 頁</string>
+    <string name="series_info_pages">%1$d 頁</string>
+    <string name="series_info_multi"> · 同包 %1$d 部</string>
+    <string name="series_solid_tip">RAR 檔：跳頁可能需要循序解壓，首次跳轉較慢</string>
+
+    <!-- 閱讀器 -->
+    <string name="reader_page">第 %1$d / %2$d 頁</string>
+    <string name="reader_solid_hint">固實壓縮檔，正在重新定位（約 3–8 秒）</string>
+    <string name="reader_stream_hint">按需解碼：僅載入目前頁與後 2 頁</string>
+
+    <!-- 包內檔案樹 -->
+    <string name="tree_title">包內檔案</string>
+    <string name="tree_switch_to_series">切到作品檢視</string>
+    <string name="tree_folder">資料夾</string>
+    <string name="tree_pages">%1$d 頁</string>
+    <string name="tree_read_badge">已讀</string>
+    <string name="tree_solid_suffix">   · 固實檔：跳頁需循序解壓</string>
+
+    <!-- 設定 -->
+    <string name="settings_title">設定</string>
+    <string name="settings_language">介面語言 / Language</string>
+    <string name="settings_language_system">跟隨系統</string>
+    <string name="settings_language_zh_cn">简体中文</string>
+    <string name="settings_language_zh_tw">繁體中文</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_ja">日本語</string>
+    <string name="settings_virtual_series">虛擬系列自動拆分</string>
+    <string name="settings_virtual_series_desc">關閉則多作品壓縮檔按單卷處理</string>
+    <string name="settings_enter_archive">點壓縮檔進入包內檔案樹</string>
+    <string name="settings_enter_archive_desc">關閉則直接按作品/單卷開讀（U3 開關，預設開啟）</string>
+    <string name="settings_split_threshold">拆分信賴度閾值</string>
+    <string name="settings_threshold_high">高</string>
+    <string name="settings_threshold_medium">中</string>
+    <string name="settings_threshold_low">低</string>
+    <string name="settings_lazy_import">按需匯入（單目錄授權）</string>
+    <string name="settings_lazy_import_desc">開：首次掃描僅讀目錄，點開某包才匯入（書架秒開）；關：首次掃描全量匯入，一次到位但較慢</string>
+    <string name="settings_library_dir">書庫目錄</string>
+    <string name="settings_saf_authorized">單目錄授權（SAF）· 已授權</string>
+    <string name="settings_btn_saf">授權單目錄</string>
+    <string name="settings_btn_path">輸入路徑</string>
+    <string name="settings_saf_tip">單目錄授權權限更小：首次開啟會將壓縮檔匯入應用快取（確保跳頁速度），原始檔案不會被修改或解壓覆蓋。</string>
+    <string name="settings_saf_switched">已切換為單目錄授權模式</string>
+    <string name="settings_refresh">電子紙全刷</string>
+    <string name="settings_vendor_supported">%1$s · 已識別廠商全刷介面</string>
+    <string name="settings_vendor_fallback">%1$s · 無公開全刷介面，退化為重繪</string>
+    <string name="settings_refresh_off">關閉</string>
+    <string name="settings_refresh_each">每頁</string>
+    <string name="settings_refresh_n6">每 6 頁</string>
+    <string name="settings_refresh_n10">每 10 頁</string>
+    <string name="settings_flash">無廠商介面時黑白閃屏</string>
+    <string name="settings_flash_desc">部分裝置無公開全刷介面，以一幀純黑強制整螢幕重畫（觀感較強，預設關閉）</string>
+    <string name="settings_storage">儲存空間</string>
+    <string name="settings_storage_stats">匯入快取 %1$s · 封面快取 %2$s · 歷史分卷快取 %3$s</string>
+    <string name="settings_clear_import">清空匯入快取</string>
+    <string name="settings_clear_import_done">匯入快取與歷史分卷快取已清空</string>
+    <string name="settings_clear_cover">清空封面</string>
+    <string name="settings_clear_cover_done">封面快取已清空，返回書架會重新產生</string>
+    <string name="settings_analytics">記錄本機使用統計</string>
+    <string name="settings_analytics_desc">僅寫入本機，不連網、不上傳；用於匯出診斷日誌排查問題</string>
+    <string name="settings_analytics_count">已記錄 %1$d 筆事件</string>
+    <string name="settings_export_diag">匯出診斷日誌</string>
+    <string name="settings_export_empty">暫無日誌可匯出</string>
+    <string name="settings_export_subject">墨閱漫畫診斷日誌</string>
+    <string name="settings_export_failed">匯出失敗：%1$s</string>
+    <string name="settings_password">壓縮檔密碼</string>
+    <string name="settings_password_status">%1$s：已記住 %2$d 組（僅本次執行有效，結束即清除）</string>
+    <string name="settings_password_clear">清除已記住的密碼</string>
+    <string name="settings_privacy">隱私：全部本機處理，預設不連網、不上傳檔案名稱</string>
+    <string name="settings_version">版本 %1$s · 墨閱漫畫</string>
+
+    <!-- 廠商名稱 -->
+    <string name="vendor_onyx">BOOX / Onyx</string>
+    <string name="vendor_ireader">掌閱 iReader</string>
+    <string name="vendor_hisense">海信</string>
+    <string name="vendor_meebook">Meebook</string>
+    <string name="vendor_bigme">Bigme</string>
+    <string name="vendor_likebook">Likebook / 博閱</string>
+    <string name="vendor_other">通用裝置</string>
+
+    <!-- 授權引導 -->
+    <string name="perm_title">需要存取你的漫畫檔案</string>
+    <string name="perm_desc">墨閱僅在你的裝置上讀取本機檔案，不上傳、不連網。請選擇授權方式：</string>
+    <string name="perm_all_files">允許存取所有檔案（推薦）</string>
+    <string name="perm_saf">僅授權單一目錄（較小權限）</string>
+    <string name="perm_continue">進入書架</string>
+    <string name="perm_not_granted">尚未取得檔案存取權限</string>
+    <string name="perm_saf_unsupported">目前裝置不支援目錄選擇</string>
+    <string name="perm_saf_granted">已授權該目錄（單目錄模式）</string>
+    <string name="perm_note">說明：墨閱只在本機讀取漫畫檔案，絕不上傳、不連網。所有檔案存取用於掃描大型書庫；單目錄授權權限較小，但僅能掃描你選取的那一個目錄。</string>
+
+    <!-- 錯誤頁 -->
+    <string name="error_title">無法開啟此檔案</string>
+    <string name="error_damaged">檔案可能已損毀，無法讀取目錄結構。</string>
+    <string name="error_damaged_detail">可能是下載不完整，或壓縮檔結構損毀。</string>
+    <string name="error_encrypted">這是加密壓縮檔，或密碼不正確。</string>
+    <string name="error_encrypted_detail">RAR / CBR 可直接輸入密碼；ZIP 加密檔請先於電腦移除密碼再打包。</string>
+    <string name="error_solid">固實壓縮檔跳頁較慢，建議改用 CBZ/ZIP。</string>
+    <string name="error_solid_detail">固實壓縮檔跳頁需從頭循序解壓，體驗較差。</string>
+    <string name="error_unsupported">暫不支援此格式</string>
+    <string name="error_unsupported_detail">目前版本支援 CBZ / ZIP / CBR / RAR4 / PDF。若為 RAR5，請先轉成 CBZ 後重試。</string>
+    <string name="error_multivolume">這是分卷壓縮檔</string>
+    <string name="error_multivolume_detail">請從第 1 卷（主卷 .rar）開啟。RAR5 的 .partN 分卷需先合併或轉成 CBZ；舊式 .r00/.r01 分卷由墨閱自動合併，無需手動處理。</string>
+    <string name="error_code">原因碼：%1$s</string>
+    <string name="error_input_password">輸入密碼</string>
+    <string name="password_hint">壓縮檔密碼</string>
+    <string name="error_retry">重試</string>
+    <string name="error_back">返回</string>
+    <string name="error_skip">略過此檔案</string>
+</resources>

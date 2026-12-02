@@ -76,13 +76,18 @@ class LibraryActivity : AppCompatActivity() {
         root.setBackgroundColor(PAPER)
 
         val header = mkHeader(getString(com.moyue.comic.R.string.library_title))
-        toggleBtn = mkText(if (grid) "列表视图" else "网格视图", 13f, false, INK)
+        toggleBtn = mkText(
+            getString(if (grid) com.moyue.comic.R.string.library_view_list else com.moyue.comic.R.string.library_view_grid),
+            13f, false, INK
+        )
         toggleBtn.setPadding(dp(10), dp(6), dp(10), dp(6))
         toggleBtn.setBackgroundColor(CHIP)
         toggleBtn.setOnClickListener {
             grid = !grid
             Prefs.setGridMode(this, grid)
-            toggleBtn.text = if (grid) "列表视图" else "网格视图"
+            toggleBtn.text = getString(
+                if (grid) com.moyue.comic.R.string.library_view_list else com.moyue.comic.R.string.library_view_grid
+            )
             applyLayoutManager()
             adapter.grid = grid
             adapter.notifyDataSetChanged()
@@ -162,7 +167,7 @@ class LibraryActivity : AppCompatActivity() {
         statusView.text = when {
             !saf -> rootPath
             lazyScan -> getString(com.moyue.comic.R.string.library_lazy_mode)
-            else -> "单目录授权模式 · 首次打开会把压缩包导入本地缓存以保证跳页速度"
+            else -> getString(com.moyue.comic.R.string.library_saf_mode)
         }
 
         lifecycleScope.launch {
@@ -182,8 +187,8 @@ class LibraryActivity : AppCompatActivity() {
             )
             statusView.text = when {
                 saf && lazyScan -> getString(com.moyue.comic.R.string.library_lazy_count, list.size)
-                saf -> "单目录授权 · ${list.size} 部作品"
-                else -> rootPath + " · ${list.size} 部作品"
+                saf -> getString(com.moyue.comic.R.string.library_saf_count, list.size)
+                else -> getString(com.moyue.comic.R.string.library_file_count, rootPath, list.size)
             }
         }
     }
@@ -302,10 +307,11 @@ class LibraryActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val s = items[position]
+            val shownTitle = ctx.displaySeriesTitle(s.title)
             holder.cover.tag = s.seriesId
-            holder.cover.title = s.title
-            holder.cover.badge = if (s.workCount > 1) "同包" else ""
-            holder.titleView?.text = s.title
+            holder.cover.title = shownTitle
+            holder.cover.badge = if (s.workCount > 1) ctx.getString(com.moyue.comic.R.string.badge_same_package) else ""
+            holder.titleView?.text = shownTitle
 
             // 占位卡：还没导入，没有页数也没有封面，别去碰包（碰一下就要拷贝几十兆）
             if (!s.indexed) {
@@ -318,10 +324,11 @@ class LibraryActivity : AppCompatActivity() {
 
             val p = ProgressStore.getWork(ctx, s.packageId, s.seriesId)
             holder.cover.ratio = if (p != null && p.hasProgress) p.ratio else -1f
-            holder.sub.text = if (p != null && p.hasProgress)
-                "读到 ${p.pageIndex}/${p.totalPages} 页"
-            else
-                "${s.pageCount} 页" + if (s.workCount > 1) " · 共 ${s.workCount} 部同包" else ""
+            holder.sub.text = when {
+                p != null && p.hasProgress -> ctx.getString(com.moyue.comic.R.string.library_progress_pages, p.pageIndex, p.totalPages)
+                s.workCount > 1 -> ctx.getString(com.moyue.comic.R.string.library_page_count_multi, s.pageCount, s.workCount)
+                else -> ctx.getString(com.moyue.comic.R.string.library_page_count, s.pageCount)
+            }
             holder.root.setOnClickListener { onClick(s) }
 
             // 真实封面：异步加载 + tag 校验，防止 RecyclerView 复用导致串图

@@ -52,7 +52,7 @@ class BrowseActivity : AppCompatActivity() {
         root.setBackgroundColor(PAPER)
 
         val header = mkHeader(getString(com.moyue.comic.R.string.tab_browse))
-        val up = mkText("返回上级", 13f, false, INK)
+        val up = mkText(getString(com.moyue.comic.R.string.back_up), 13f, false, INK)
         up.setPadding(dp(10), dp(6), dp(10), dp(6))
         up.setBackgroundColor(CHIP)
         up.setOnClickListener { goUp() }
@@ -91,23 +91,33 @@ class BrowseActivity : AppCompatActivity() {
     }
 
     private fun render() {
+        val dirLabel = getString(com.moyue.comic.R.string.folder)
+        val enterLabel = getString(com.moyue.comic.R.string.browse_enter)
+        val openTreeLabel = getString(com.moyue.comic.R.string.browse_open_tree)
+        val readLabel = getString(com.moyue.comic.R.string.browse_read)
+        val tagArchive = getString(com.moyue.comic.R.string.browse_tag_archive)
+        val tagCbr = getString(com.moyue.comic.R.string.browse_tag_cbr)
+        val tagPdf = getString(com.moyue.comic.R.string.browse_tag_pdf)
+        val tagOther = getString(com.moyue.comic.R.string.browse_tag_other)
+
         if (isSaf) {
-            crumb.text = "已授权目录" + (if (relPath.isEmpty()) " /" else " / $relPath")
+            crumb.text = getString(com.moyue.comic.R.string.browse_saf_root) +
+                (if (relPath.isEmpty()) " /" else " / $relPath")
             lifecycleScope.launch {
                 val rows = withContext(Dispatchers.IO) {
                     SafScanner.listChildren(this@BrowseActivity, safRoot, relPath).map { n ->
-                        if (n.isDir) Row(n.name, true, "文件夹", "进入", null, n)
+                        if (n.isDir) Row(n.name, true, dirLabel, enterLabel, null, n)
                         else {
                             val tag = when (n.name.substringAfterLast('.', "").lowercase()) {
-                                "cbz", "zip" -> "压缩包"
-                                "cbr", "rar" -> "CBR"
-                                "pdf" -> "PDF"
-                                else -> "其他"
+                                "cbz", "zip" -> tagArchive
+                                "cbr", "rar" -> tagCbr
+                                "pdf" -> tagPdf
+                                else -> tagOther
                             }
                             val sub = "${n.size / 1024} KB · $tag"
                             val canEnter = Prefs.enterArchiveTree(this@BrowseActivity) &&
                                 SafScanner.isReadableName(n.name)
-                            Row(n.name, false, sub, if (canEnter) "进包内" else "开读", null, n)
+                            Row(n.name, false, sub, if (canEnter) openTreeLabel else readLabel, null, n)
                         }
                     }
                 }
@@ -130,16 +140,16 @@ class BrowseActivity : AppCompatActivity() {
 
         for (f in files) {
             when {
-                f.isDirectory -> rows.add(Row(f.name, true, "文件夹", "进入", f, null))
+                f.isDirectory -> rows.add(Row(f.name, true, dirLabel, enterLabel, f, null))
                 ArchiveEngine.isReadable(f) -> {
                     val tag = when (ArchiveEngine.ext(f)) {
-                        "cbz", "zip" -> "压缩包"
-                        "cbr", "rar" -> "CBR"
-                        else -> "PDF"
+                        "cbz", "zip" -> tagArchive
+                        "cbr", "rar" -> tagCbr
+                        else -> tagPdf
                     }
                     val canEnter = Prefs.enterArchiveTree(this) && ArchiveEngine.isArchive(f)
                     rows.add(Row(f.name, false, "${f.length() / 1024} KB · $tag",
-                        if (canEnter) "进包内" else "开读", f, null))
+                        if (canEnter) openTreeLabel else readLabel, f, null))
                 }
             }
         }

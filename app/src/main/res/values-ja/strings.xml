@@ -1,0 +1,168 @@
+<resources>
+    <string name="app_name">墨閲コミック</string>
+
+    <!-- 下部ナビゲーション -->
+    <string name="tab_library">本棚</string>
+    <string name="tab_browse">参照</string>
+    <string name="tab_settings">設定</string>
+
+    <!-- 共通 -->
+    <string name="ok">OK</string>
+    <string name="cancel">キャンセル</string>
+    <string name="save">保存</string>
+    <string name="back">戻る</string>
+    <string name="back_arrow">‹ 戻る</string>
+    <string name="back_up">上へ</string>
+    <string name="open">開く</string>
+    <string name="clear">クリア</string>
+    <string name="cleared">クリアしました</string>
+    <string name="loading">読み込み中…</string>
+    <string name="folder">フォルダ</string>
+    <string name="other_group">その他</string>
+
+    <!-- 本棚 -->
+    <string name="library_title">マイ本棚</string>
+    <string name="library_empty">コミックがありません。「参照」からフォルダを選択してください</string>
+    <string name="library_view_grid">グリッド表示</string>
+    <string name="library_view_list">リスト表示</string>
+    <string name="badge_same_package">同梱</string>
+    <string name="library_pending">未インポート · タップで取込</string>
+    <string name="library_importing">「%1$s」をインポート中…</string>
+    <string name="library_import_failed">「%1$s」のインポートに失敗</string>
+    <string name="library_lazy_mode">単一フォルダ許可 · オンデマンド取込（初回は一覧のみ取得）</string>
+    <string name="library_saf_mode">単一フォルダモード · 初回表示時に高速化のためキャッシュへ取込</string>
+    <string name="library_lazy_count">%1$d 作品 · オンデマンド取込</string>
+    <string name="library_saf_count">単一フォルダ · %1$d 作品</string>
+    <string name="library_file_count">%1$s · %2$d 作品</string>
+    <string name="library_progress_pages">%1$d/%2$d ページ</string>
+    <string name="library_page_count">%1$d ページ</string>
+    <string name="library_page_count_multi">%1$d ページ · 同梱 %2$d 作品</string>
+
+    <!-- 参照 -->
+    <string name="browse_saf_root">許可済みフォルダ</string>
+    <string name="browse_enter">開く</string>
+    <string name="browse_open_tree">中身を見る</string>
+    <string name="browse_read">読む</string>
+    <string name="browse_tag_archive">アーカイブ</string>
+    <string name="browse_tag_cbr">CBR</string>
+    <string name="browse_tag_pdf">PDF</string>
+    <string name="browse_tag_other">その他</string>
+
+    <!-- シリーズ詳細 -->
+    <string name="series_source_package">ソース：%1$s</string>
+    <string name="series_saf_archive">許可フォルダ内のアーカイブ</string>
+    <string name="series_other_works">同じアーカイブ内の他作品</string>
+    <string name="series_no_other_works">同じアーカイブ内に他作品はありません</string>
+    <string name="series_open_tree">アーカイブ内のファイル一覧</string>
+    <string name="series_start_reading">読み始める</string>
+    <string name="series_continue_reading">続きを読む</string>
+    <string name="series_not_started">未読</string>
+    <string name="series_progress_detail">進捗：%1$d/%2$d ページ</string>
+    <string name="series_info_pages">%1$d ページ</string>
+    <string name="series_info_multi"> · 同梱 %1$d 作品</string>
+    <string name="series_solid_tip">RAR アーカイブ：ページ移動時に順次展開が必要な場合があります</string>
+
+    <!-- リーダー -->
+    <string name="reader_page">%1$d / %2$d ページ</string>
+    <string name="reader_solid_hint">ソリッド書庫を再シーク中（約 3〜8 秒）</string>
+    <string name="reader_stream_hint">オンデマンドデコード：現在と次の 2 ページのみ読込</string>
+
+    <!-- アーカイブ内ファイルツリー -->
+    <string name="tree_title">アーカイブ内のファイル</string>
+    <string name="tree_switch_to_series">作品ビューへ</string>
+    <string name="tree_folder">フォルダ</string>
+    <string name="tree_pages">%1$d ページ</string>
+    <string name="tree_read_badge">既読</string>
+    <string name="tree_solid_suffix">   · ソリッド書庫：ページ移動は順次展開</string>
+
+    <!-- 設定 -->
+    <string name="settings_title">設定</string>
+    <string name="settings_language">表示言語 / Language</string>
+    <string name="settings_language_system">システムに従う</string>
+    <string name="settings_language_zh_cn">简体中文</string>
+    <string name="settings_language_zh_tw">繁體中文</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_ja">日本語</string>
+    <string name="settings_virtual_series">複数作品の自動分割</string>
+    <string name="settings_virtual_series_desc">オフにすると書庫全体を 1 冊として扱います</string>
+    <string name="settings_enter_archive">タップ時に書庫内のファイルツリーを表示</string>
+    <string name="settings_enter_archive_desc">オフの場合は直接作品/リーダーを開きます（U3 設定・デフォルトオン）</string>
+    <string name="settings_split_threshold">分割判定のしきい値</string>
+    <string name="settings_threshold_high">高</string>
+    <string name="settings_threshold_medium">中</string>
+    <string name="settings_threshold_low">低</string>
+    <string name="settings_lazy_import">オンデマンドインポート（SAF）</string>
+    <string name="settings_lazy_import_desc">オン：初回スキャンはメタデータのみ取得（高速表示）；オフ：最初に全てキャッシュへ取込</string>
+    <string name="settings_library_dir">ライブラリフォルダ</string>
+    <string name="settings_saf_authorized">単一フォルダ（SAF）· 許可済み</string>
+    <string name="settings_btn_saf">フォルダを許可</string>
+    <string name="settings_btn_path">パスを入力</string>
+    <string name="settings_saf_tip">単一フォルダ許可では最小限の権限のみ使用します。初回表示時にキャッシュへ取り込まれますが、元ファイルは変更されません。</string>
+    <string name="settings_saf_switched">単一フォルダモードに切り替えました</string>
+    <string name="settings_refresh">E-Ink 全画面リフレッシュ</string>
+    <string name="settings_vendor_supported">%1$s · メーカーリフレッシュ API を検出</string>
+    <string name="settings_vendor_fallback">%1$s · 公開 API なし（通常再描画）</string>
+    <string name="settings_refresh_off">オフ</string>
+    <string name="settings_refresh_each">毎ページ</string>
+    <string name="settings_refresh_n6">6 ページごと</string>
+    <string name="settings_refresh_n10">10 ページごと</string>
+    <string name="settings_flash">API 非対応時の黒フラッシュ代替</string>
+    <string name="settings_flash_desc">メーカー API がない端末で黒画面を 1 フレーム挟んで強制リフレッシュします（デフォルトオフ）</string>
+    <string name="settings_storage">ストレージ</string>
+    <string name="settings_storage_stats">取込キャッシュ %1$s · 表紙キャッシュ %2$s · 分割巻キャッシュ %3$s</string>
+    <string name="settings_clear_import">取込キャッシュを削除</string>
+    <string name="settings_clear_import_done">取込および分割巻キャッシュを削除しました</string>
+    <string name="settings_clear_cover">表紙キャッシュ削除</string>
+    <string name="settings_clear_cover_done">表紙キャッシュを削除しました。本棚に戻ると再生成されます</string>
+    <string name="settings_analytics">ローカル利用統計を記録</string>
+    <string name="settings_analytics_desc">端末内にのみ保存（通信・送信なし）。診断ログの出力に使用します</string>
+    <string name="settings_analytics_count">%1$d 件のイベントを記録済み</string>
+    <string name="settings_export_diag">診断ログを出力</string>
+    <string name="settings_export_empty">出力できるログがありません</string>
+    <string name="settings_export_subject">墨閲コミック診断ログ</string>
+    <string name="settings_export_failed">出力に失敗しました：%1$s</string>
+    <string name="settings_password">アーカイブパスワード</string>
+    <string name="settings_password_status">%1$s：メモリに %2$d 件保持中（アプリ終了時に消去）</string>
+    <string name="settings_password_clear">保持中のパスワードを消去</string>
+    <string name="settings_privacy">プライバシー：完全ローカル処理。通信・ファイル名送信は一切行いません</string>
+    <string name="settings_version">バージョン %1$s · 墨閲コミック</string>
+
+    <!-- メーカー名 -->
+    <string name="vendor_onyx">BOOX / Onyx</string>
+    <string name="vendor_ireader">iReader</string>
+    <string name="vendor_hisense">Hisense</string>
+    <string name="vendor_meebook">Meebook</string>
+    <string name="vendor_bigme">Bigme</string>
+    <string name="vendor_likebook">Likebook / Boyue</string>
+    <string name="vendor_other">汎用デバイス</string>
+
+    <!-- 権限ガイド -->
+    <string name="perm_title">ストレージへのアクセス許可が必要です</string>
+    <string name="perm_desc">本アプリは端末内のローカルファイルのみを読み取り、外部通信やアップロードは行いません。許可方法を選択してください：</string>
+    <string name="perm_all_files">すべてのファイルへのアクセスを許可（推奨）</string>
+    <string name="perm_saf">単一フォルダのみ許可（最小権限）</string>
+    <string name="perm_continue">本棚へ進む</string>
+    <string name="perm_not_granted">ファイルアクセス権限が付与されていません</string>
+    <string name="perm_saf_unsupported">この端末ではフォルダ選択がサポートされていません</string>
+    <string name="perm_saf_granted">フォルダを許可しました（単一フォルダモード）</string>
+    <string name="perm_note">説明：すべての処理はオフラインで行われます。全ファイルアクセスは大容量ライブラリのスキャンに、単一フォルダ許可は選択したフォルダのみのスキャンに適しています。</string>
+
+    <!-- エラー画面 -->
+    <string name="error_title">ファイルを開けません</string>
+    <string name="error_damaged">ファイルが破損しているか、構造を読み取れません。</string>
+    <string name="error_damaged_detail">ダウンロードが不完全、またはアーカイブが破損している可能性があります。</string>
+    <string name="error_encrypted">暗号化されたアーカイブか、パスワードが誤っています。</string>
+    <string name="error_encrypted_detail">RAR / CBR は直接パスワードを入力できます。暗号化 ZIP は事前に PC 等でパスワードを解除してください。</string>
+    <string name="error_solid">ソリッド書庫はページジャンプが遅いため、CBZ/ZIP への変換を推奨します。</string>
+    <string name="error_solid_detail">ソリッド書庫は移動のたびに先頭から順次展開する必要があります。</string>
+    <string name="error_unsupported">未対応の形式です</string>
+    <string name="error_unsupported_detail">現在は CBZ / ZIP / CBR / RAR4 / PDF に対応しています。RAR5 の場合は CBZ に変換してください。</string>
+    <string name="error_multivolume">分割アーカイブです</string>
+    <string name="error_multivolume_detail">第 1 巻（.rar / .000.rar）から開いてください。SAF モードでは分割巻を結合できないため、全ファイルアクセスモードをご利用ください。</string>
+    <string name="error_code">エラーコード：%1$s</string>
+    <string name="error_input_password">パスワードを入力</string>
+    <string name="password_hint">アーカイブパスワード</string>
+    <string name="error_retry">再試行</string>
+    <string name="error_back">戻る</string>
+    <string name="error_skip">スキップ</string>
+</resources>

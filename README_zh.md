@@ -31,6 +31,7 @@
   - **PDF**：内置基于 `PdfRenderer` 的单页渲染支持。
 - **最小权限与 SAF 按需导入**：支持全文件访问（`MANAGE_EXTERNAL_STORAGE`）与单目录授权（SAF）。SAF 模式下默认启用按需导入（`SafIndexer`），首次扫描仅生成占位卡，实现书架秒开。
 - **墨水屏深度适配**：纯黑白配色、关闭窗口与控件过渡动画、通过反射调用 Onyx/BOOX 厂商全刷接口（支持关闭 / 每 10 页 / 每 6 页 / 每页），并提供可选的黑白闪屏兜底。
+- **多语言国际化支持**：完整适配 **English**、**简体中文**、**繁體中文** 与 **日本語**，并在设置页内置实时语言切换（跟随系统或手动指定）。
 - **绝对本地隐私**：清单中不申请 `INTERNET` 权限；本地诊断埋点仅以白名单字段写入应用私有 `events.log`（绝不记录文件名与路径），仅支持用户主动通过 `FileProvider` 导出。
 
 ## 技术栈
@@ -38,7 +39,7 @@
 | 项目 | 规格 |
 |---|---|
 | 应用包名 | `com.moyue.comic` |
-| 当前版本 | `1.2.1`（`versionCode = 4`） |
+| 当前版本 | `1.3.0`（`versionCode = 5`） |
 | 开发语言 | Kotlin `1.9.24`（纯代码构建 UI，无 XML 布局与 ViewBinding） |
 | Android SDK | `minSdk = 24` / `targetSdk = 34` / `compileSdk = 34` |
 | 构建工具 | Android Gradle Plugin `8.5.2` / Gradle `8.7` / JDK `17` |
