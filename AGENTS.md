@@ -1,0 +1,149 @@
+# 墨阅漫画（Moyue Comic）
+
+## 项目定位
+
+面向墨水屏（E-Ink）设备的极简纯离线本地漫画阅读器，Android 7.0+。
+不声明 `INTERNET` 权限，直接随机访问本地压缩包（ZIP/CBZ/CBR/RAR4/PDF）而不解压。
+正式发布仓库：https://github.com/KLsingDis/moyue-comic
+
+## 如何运行
+
+构建环境（本机已就绪，路径固定）：
+
+| 项 | 路径 / 值 |
+|---|---|
+| JDK 17 | `C:\Users\KLsing\AppData\Local\Temp\opencode\android-build\jdk17` |
+| Android SDK | `C:\Users\KLsing\AppData\Local\Temp\opencode\android-build\sdk` |
+| 已装组件 | `platforms;android-34`、`build-tools;34.0.0`、`platform-tools` |
+| Gradle | wrapper 8.7（首次会从腾讯镜像拉取，`services.gradle.org` 极慢） |
+
+本机 `JAVA_HOME` 与系统 `PATH` 里**没有** java，每次构建必须先设环境变量：
+
+```powershell
+$env:JAVA_HOME = "C:\Users\KLsing\AppData\Local\Temp\opencode\android-build\jdk17"
+$env:ANDROID_HOME = "C:\Users\KLsing\AppData\Local\Temp\opencode\android-build\sdk"
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+```
+
+本机已把这两条路径写进用户级环境变量 `MOYUE_JAVA_HOME` / `MOYUE_ANDROID_SDK`，
+`scripts/release.ps1` 会在 `JAVA_HOME` 为空时自动取用，所以**发版只需一条命令**，不必手动 export。
+
+常用命令：
+
+```powershell
+.\gradlew.bat --no-daemon --console=plain testReleaseUnitTest      # 全量单测
+.\gradlew.bat --no-daemon --console=plain assembleDebug            # 调试包
+.\gradlew.bat --no-daemon --console=plain assembleRelease          # 发布包（需签名环境变量）
+```
+
+产物：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release.apk`。
+`local.properties` 指向上述临时 SDK，已被 `.gitignore` 忽略，不要提交。
+
+## 技术栈
+
+- Kotlin `1.9.24` + 纯代码构建 UI（**无 XML 布局、无 ViewBinding**）
+- Android Gradle Plugin `8.5.2` / Gradle `8.7` / JDK `17`
+- `minSdk 24` / `targetSdk 34` / `compileSdk 34`
+- 关键依赖：`junrar 7.5.5`（RAR4）、`slf4j-nop`（吞掉 junrar 日志，墨水屏上不刷屏）、AndroidX、Material
+
+## 目录与约定
+
+```
+app/src/main/java/com/moyue/comic/
+├── App.kt
+├── model/Models.kt          数据模型（Series / Entry / Progress / ErrKind）
+├── data/                    数据层
+│   ├── ArchiveEngine.kt     打包识别与虚拟系列拆分（P1/P2/P3）
+│   ├── PageSource.kt        ZIP / RAR / PDF 统一解码接口
+│   ├── RarEngine.kt         junrar 封装（分卷、固实、加密）
+│   ├── RarVolumes.kt        分卷命名识别
+│   ├── PixelMath.kt         画质数学（fitSize / sampleSize / contentRect / contrastMatrix）
+│   ├── PageImage.kt         裁白边 + 精确缩放 + 采样参数
+│   ├── UiScale.kt           PPI 归一与缩放档位
+│   ├── SafScanner.kt / SafIndexer.kt   SAF 扫描与按需导入
+│   ├── CoverLoader.kt / ProgressStore.kt / Prefs.kt / Analytics.kt
+└── ui/                      8 个全代码构建的 Activity
+    ├── ReaderActivity.kt    阅读器（布局 / 等测量渲染 / 解码链路）
+    ├── SettingsActivity.kt  设置页（含阅读画质 + 设备诊断面板）
+    ├── Ui.kt                dp()/sp() 统一出口 + 通用控件
+    ├── EinkRefresh.kt       厂商全刷反射（Onyx/BOOX/小米）
+    ├── ScaleGate.kt         缩放档位变更触发 recreate
+    └── ReaderStats.kt       解码耗时与尺寸统计
+```
+
+硬性约定：
+
+- **所有尺寸必须走 `dp()` / `sp()`**，不得直接读 `resources.displayMetrics.density`；否则墨水屏虚报 `densityDpi=160` 时界面会只有设计稿一半大小。
+- **图片区高度 = 窗口 − 顶栏**；工具栏显隐用 `INVISIBLE` 不用 `GONE`（`GONE` 会改变图片区高度导致重排闪动）。
+- **解码采样两条不变量**（`PixelMathTest` 钉死）：解码结果不小于目标尺寸、不超过目标 2 倍。
+- 绘制前必须精确缩放到目标像素，`ImageView` 侧 1:1 贴图；不要让 `FIT_CENTER` 做任意倍率缩放（会糊）。
+- 新增文案必须同步 5 个 `strings.xml`（`values` / `values-zh` / `values-zh-rTW` / `values-zh-rHK` / `values-ja`），条目数保持一致。
+- 版本号只在 `app/build.gradle.kts` 的 `versionCode` / `versionName` 维护。
+
+## 发版与签名
+
+**签名密钥（严禁重新生成新密钥）**：
+
+| 项 | 值 |
+|---|---|
+| 证书主体 | `CN=Moyue Comic, OU=Mobile, O=Moyue, L=Guangzhou, ST=Guangdong, C=CN` |
+| SHA-256 | `d9ba889495d9d40ae9572a4e1455b9c24b789c9ae1aa26b8b3ac8324d2581ff7` |
+| alias | `moyue` |
+| 主密钥 | `C:\Users\KLsing\keys\moyue-release.keystore` |
+| 仓库内副本 | `app/keystore/moyue-release.keystore`（同一文件，SHA-256 相同） |
+
+`v1.2.1` / `v1.3.0` / `v1.3.1` 都由这张证书签发。**换证书等于老用户无法覆盖安装**，`scripts/release.ps1` 会在发布前校验指纹并在不匹配时中止。
+
+口令通过**用户级环境变量**提供，不落盘、不入库：
+
+```
+MOYUE_RELEASE_KEYSTORE          密钥文件绝对路径
+MOYUE_RELEASE_STORE_PASSWORD    keystore 密码
+MOYUE_RELEASE_KEY_ALIAS         key alias（moyue）
+MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
+```
+
+- 首次配置：`powershell -File scripts\set-release-env.ps1`（口令输入不回显，写入 HKCU）。
+- 已配置过的机器：`scripts/release.ps1` 会自动把 User 作用域的值搬进当前进程，不需要手动 export。
+- `app/build.gradle.kts` 的读取优先级：**环境变量 → `keystore.properties` → 空**。三者都没有时 `assembleRelease` 产出未签名包，保证 fork 能直接编译。
+- 密钥文件查找顺序：`MOYUE_RELEASE_KEYSTORE` → 仓库内 `app/keystore/moyue-release.keystore` → `~/keys/moyue-release.keystore`。
+
+一键发版：
+
+```powershell
+.\scripts\release.ps1 -VersionName 1.3.2 -VersionCode 7
+```
+
+脚本会依次：
+
+1. 准备环境（`MOYUE_JAVA_HOME` / `local.properties` 兜底 JDK 与 SDK）；
+2. 检查分支必须是 `main`、tag 不存在、工作区干净、`origin` 可达（提前失败，别等构建完才炸）；
+3. 若版本号与参数不一致，改写 `app/build.gradle.kts` 并**自动提交**（`chore: release vX.Y.Z`），保持工作区干净；
+4. 跑 `testReleaseUnitTest` + `assembleRelease`；
+5. **校验证书 SHA-256 必须等于 `d9ba8894…581ff7`**，不等即中止；
+6. 打 tag → 推送 → 创建 GitHub Release → 上传 APK（附件名 `MoyueComic-v{版本}-release.apk`）；
+7. 输出 APK 大小与 SHA-256（并写进 Release 正文）。
+
+常用开关：`-SkipPublish`（只出包）、`-SkipBuild`（用已有 APK）、`-SkipPush`（本地演练）、`-ReleaseNotesFile <path>`（自定义说明，缺省从 `CHANGELOG.md` 摘对应版本段落）。
+
+发布渠道只有 GitHub Releases。`gh` CLI 未安装，脚本走 GitHub REST API，token 从 `git credential fill` 读取。
+`*.apk` 已被 `.gitignore` 忽略，APK 只作为 Release 附件，绝不提交到源码仓库。
+
+## 当前状态与下一步
+
+- 当前版本 `1.3.1`（`versionCode = 6`），已发布：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.1
+- 单测：5 个测试类 **62 个用例 0 失败**，其中 4 个 `RealArchiveTest` 用例需真实样本包，默认跳过（`-PsamplesDir=...` 可启用）。
+- 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内文件树（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n。
+- 1.3.1 修复真机（小米阅读器 6"/1024×768/212PPI/Android 8.1）三个问题：顶栏遮挡、UI 颗粒感、画面发糊。方案见 `docs/墨水屏画质修复方案-v1.md`。
+- 已知限制：RAR5 不支持（引导转 CBZ）；SAF 模式下分卷 RAR 的兄弟卷不可见；加密 ZIP 不支持。
+- 未做锐化与抖动：A7 四核 + 1GB 上翻页延迟风险大于收益。
+- 边角情形：若设备连 `xdpi` 也虚报（诊断面板显示倍率 ×1.00 但屏幕确实是 212PPI），自动归一失效，需在设置页手动选 130%。
+
+## 环境注意（踩过的坑）
+
+- **本机控制台是 GBK**：PowerShell 直接 `Get-Content` 读中文会乱码，不代表文件损坏。读写中文必须用 read/edit 工具，或在脚本里显式指定 UTF-8。
+- **`gradle.properties` 不要加 `-Dfile.encoding=UTF-8`**：Windows 中文路径下会导致 TestWorker `ClassNotFoundException`。
+- `gradle.properties` 必须保留 `android.overridePathCheck=true`（中文工程路径必需）。
+- `services.gradle.org` 极慢，Gradle 发行版走腾讯镜像；`settings.gradle.kts` 已把阿里云 Maven 放在 `google()` 之前。
+- 构建结束必须看 `$LASTEXITCODE`：`--console=plain` 下失败信息可能被大量 warning 淹没。

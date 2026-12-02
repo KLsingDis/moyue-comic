@@ -72,7 +72,7 @@ sdk.dir=/path/to/your/android-sdk
 
 #### 3. Run unit tests
 ```bash
-# Run built-in JVM tests (33 tests covering archive splitting, RAR volumes/encryption, and CBR end-to-end)
+# Run built-in JVM tests (58 archive tests + 25 rendering-quality tests; 4 real-sample tests skip by default)
 ./gradlew testReleaseUnitTest --tests "com.moyue.comic.*Test"
 
 # Optional: include real-archive regression tests (4 additional tests) by pointing to a local comic directory
@@ -88,6 +88,8 @@ cp keystore.properties.example keystore.properties
 # Output: app/build/outputs/apk/release/app-release.apk
 ```
 > Without `keystore.properties`, `assembleRelease` produces an unsigned release APK cleanly so forks can build out of the box.
+
+Maintainers can sign with environment variables instead of a properties file (`MOYUE_RELEASE_KEYSTORE`, `MOYUE_RELEASE_STORE_PASSWORD`, `MOYUE_RELEASE_KEY_ALIAS`, `MOYUE_RELEASE_KEY_PASSWORD`) and publish with `.\scripts\release.ps1 -VersionName x.y.z -VersionCode n`, which also verifies the certificate fingerprint against previous releases. See [`AGENTS.md`](AGENTS.md) for the full build and release contract used by this repository's maintainers.
 
 ## Project Structure
 
@@ -114,11 +116,12 @@ moyue-comic/
 
 ## Verification & Testing
 
-- **JVM Unit Tests (37 total)**:
+- **JVM Unit Tests (62 total)**:
   - `ArchiveSplitTest` (11): P1/P2/P3 splitting rules, thresholds, leftover preservation, CJK entries, and numeric volume clustering.
+  - `PixelMathTest` (25): fit-size, `inSampleSize` invariants (never undersample, never above 2x target), white-margin detection, and contrast matrix bounds.
   - `RarChainTest` (15): Plain, solid, file-encrypted, header-encrypted, wrong password, RAR5 detection, damaged headers, split volumes, and missing-volume detection.
   - `RarMangaTest` (7): End-to-end CBR reading, natural page sorting, `.r00` & `.000.rar` split extraction, and cross-volume entry reading.
-  - `RealArchiveTest` (4): Zero missing pages, index speed, natural ordering, and image header verification against external sample packs.
+  - `RealArchiveTest` (4, skipped by default): Zero missing pages, index speed, natural ordering, and image header verification against external sample packs.
 - **Android 14 Runtime Verification**:
   - Verified bookshelf multi-work virtual splitting, cover thumbnail caching, U2 progress bar overlay, and progress persistence across cold restarts.
   - Verified rapid page-flipping decoding, U3 in-archive tree browsing, Android-side `junrar` CBR/RAR decoding, settings UI, and local `events.log` persistence.

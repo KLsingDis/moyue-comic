@@ -7,13 +7,26 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// 读取本地签名口令（敏感信息不硬编码进构建脚本本体）
+// 签名口令来源优先级：环境变量 > keystore.properties > 空（产出未签名包，Fork 可直接构建）
+// 环境变量名见 AGENTS.md「发版与签名」；口令永不入库。
 val keystorePropFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropFile.exists()) load(FileInputStream(keystorePropFile))
 }
+fun envOrProp(envName: String, propKey: String, default: String): String =
+    (System.getenv(envName) ?: keystoreProps.getProperty(propKey) ?: default).trim()
 fun kprop(key: String, default: String): String =
     (keystoreProps.getProperty(key) ?: default).trim()
+
+// 密钥文件查找顺序：环境变量 → 仓库内 app/keystore → 用户主目录 ~/keys
+fun releaseKeystoreFile(): File {
+    val candidates = listOfNotNull(
+        System.getenv("MOYUE_RELEASE_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { file(it) },
+        file(kprop("storeFile", "keystore/moyue-release.keystore")),
+        File(System.getProperty("user.home"), "keys/moyue-release.keystore")
+    )
+    return candidates.firstOrNull { it.exists() } ?: candidates[1]
+}
 
 android {
     namespace = "com.moyue.comic"
@@ -30,10 +43,10 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file(kprop("storeFile", "keystore/moyue-release.keystore"))
-            storePassword = kprop("storePassword", "")
-            keyAlias = kprop("keyAlias", "moyue")
-            keyPassword = kprop("keyPassword", "")
+            storeFile = releaseKeystoreFile()
+            storePassword = envOrProp("MOYUE_RELEASE_STORE_PASSWORD", "storePassword", "")
+            keyAlias = envOrProp("MOYUE_RELEASE_KEY_ALIAS", "keyAlias", "moyue")
+            keyPassword = envOrProp("MOYUE_RELEASE_KEY_PASSWORD", "keyPassword", "")
         }
     }
 
@@ -49,7 +62,7 @@ android {
                 "proguard-rules.pro"
             )
             // 仅当口令已配置时才应用 release 签名，避免 fork 后无口令构建失败
-            if (kprop("storePassword", "").isNotEmpty()) {
+            if (envOrProp("MOYUE_RELEASE_STORE_PASSWORD", "storePassword", "").isNotEmpty()) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }

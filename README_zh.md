@@ -71,7 +71,7 @@ sdk.dir=/path/to/your/android-sdk
 
 #### 3. 运行单元测试
 ```bash
-# 运行内置 33 项 JVM 单元测试（涵盖多作品拆分、RAR 分卷/密码链路、自造 CBR 端到端测试）
+# 运行内置 58 项归档用例 + 25 项画质用例（4 项真实样本用例默认跳过）
 ./gradlew testReleaseUnitTest --tests "com.moyue.comic.*Test"
 
 # 如需附加本地真实漫画包回归测试（4 项），可通过 -PsamplesDir 指定样本目录：
@@ -87,6 +87,8 @@ cp keystore.properties.example keystore.properties
 # 构建产物路径：app/build/outputs/apk/release/app-release.apk
 ```
 > 若未配置 `keystore.properties`，`assembleRelease` 会构建未签名的 Release 包，方便 Fork 后直接验证编译。
+
+维护者也可以用环境变量签名（`MOYUE_RELEASE_KEYSTORE`、`MOYUE_RELEASE_STORE_PASSWORD`、`MOYUE_RELEASE_KEY_ALIAS`、`MOYUE_RELEASE_KEY_PASSWORD`），并用 `.\scripts\release.ps1 -VersionName x.y.z -VersionCode n` 一键发版；脚本会校验证书指纹与历史版本一致，避免老用户无法覆盖安装。完整的构建与发版约定见 [`AGENTS.md`](AGENTS.md)。
 
 ## 项目结构
 
@@ -113,11 +115,12 @@ moyue-comic/
 
 ## 测试与验证情况
 
-- **JVM 单元测试（共 37 项）**：
+- **JVM 单元测试（共 62 项）**：
   - `ArchiveSplitTest`（11 项）：P1/P2/P3 拆分策略、阈值控制、leftover 兜底不丢页、中文路径及数字卷号识别。
+  - `PixelMathTest`（25 项）：等比适配、`inSampleSize` 两条不变量（不小于目标、不超过目标 2 倍）、白边检测与对比度矩阵边界。
   - `RarChainTest`（15 项）：普通、固实、文件加密、头加密、错密码、RAR5 识别、损坏头、多卷合并及缺卷拦截。
   - `RarMangaTest`（7 项）：自造 CBR 单卷端到端读取、自然页序、`.r00` 与 `.000.rar` 分卷及跨卷条目完整提取。
-  - `RealArchiveTest`（4 项）：真实样本零丢页、索引耗时、自然排序与图像字节头校验（通过 `-PsamplesDir` 挂载样本运行）。
+  - `RealArchiveTest`（4 项，默认跳过）：真实样本零丢页、索引耗时、自然排序与图像字节头校验（通过 `-PsamplesDir` 挂载样本运行）。
 - **Android 14 运行时实测验证**：
   - 已验证书架多作品虚拟系列拆分（同包角标）、实拍封面缩略图缓存、U2 封面底部进度条及强杀冷重启后的进度持久化。
   - 已验证阅读器连续快速翻页解码、U3 包内文件树自然序展示、Android 端 `junrar` CBR/RAR 解码、设置页面及本地 `events.log` 落盘。
