@@ -52,12 +52,7 @@ class SeriesActivity : AppCompatActivity() {
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(PAPER)
 
-        val header = mkHeader(displaySeriesTitle(series.title))
-        val back = mkText(getString(com.moyue.comic.R.string.back), 12f, false, INK)
-        back.setPadding(dp(10), dp(6), dp(10), dp(6))
-        back.setBackgroundColor(CHIP)
-        back.setOnClickListener { finish() }
-        header.addView(back)
+        val header = mkHeader(displaySeriesTitle(series.title), onBack = { finish() })
         root.addView(header)
         root.addView(mkLine())
 

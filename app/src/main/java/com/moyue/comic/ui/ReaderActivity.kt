@@ -202,9 +202,8 @@ class ReaderActivity : AppCompatActivity() {
         topBar.setBackgroundColor(PAPER)
         topBar.setPadding(dp(12), dp(8), dp(12), dp(8))
 
-        val back = mkText(getString(com.moyue.comic.R.string.back_arrow), 14f, false, INK)
-        back.setPadding(dp(6), dp(4), dp(10), dp(4))
-        back.setOnClickListener {
+        // 返回键与其它二级页同一控件、同一位置：顶栏最左，CHIP 底、12sp
+        val back = mkBackChip {
             saveProgress(true)
             finish()
         }
@@ -214,7 +213,9 @@ class ReaderActivity : AppCompatActivity() {
         // 与纸白对比度不足，墨水屏「一淡就糊成一片灰」。字号 +1sp 让笔画更实。
         val title = mkText(displaySeriesTitle(series.title), 14f, false, INK)
         title.maxLines = 1
-        topBar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val titleLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        titleLp.marginStart = dp(8)
+        topBar.addView(title, titleLp)
 
         indicator = mkText("", 12f, false, INK)
         topBar.addView(indicator)

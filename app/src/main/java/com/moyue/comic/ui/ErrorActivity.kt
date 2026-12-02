@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -44,7 +45,14 @@ class ErrorActivity : AppCompatActivity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(PAPER)
-        root.setPadding(dp(22), dp(40), dp(22), dp(24))
+
+        // 返回统一放顶栏最左，和设置/作品/阅读页同一位置；底部不再放第二个返回
+        root.addView(mkHeader(getString(com.moyue.comic.R.string.error_title), onBack = { finish() }))
+        root.addView(mkLine())
+
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.setPadding(dp(22), dp(24), dp(22), dp(24))
 
         val (title, detail, code) = when (kind) {
             ErrKind.DAMAGED -> Triple(
@@ -74,44 +82,43 @@ class ErrorActivity : AppCompatActivity() {
             )
         }
 
-        root.addView(mkText(getString(com.moyue.comic.R.string.error_title), 19f, true, INK))
-        root.addView(mkSpace(14))
-        root.addView(mkText(title, 14f, true, INK))
-        root.addView(mkSpace(8))
-        root.addView(mkText(detail, 12f, false, INK2))
-        root.addView(mkSpace(8))
-        root.addView(mkText(getString(com.moyue.comic.R.string.error_code, code), 11f, false, INK2))
+        body.addView(mkText(title, 14f, true, INK))
+        body.addView(mkSpace(8))
+        body.addView(mkText(detail, 12f, false, INK2))
+        body.addView(mkSpace(8))
+        body.addView(mkText(getString(com.moyue.comic.R.string.error_code, code), 11f, false, INK2))
 
-        root.addView(mkSpace(28))
+        body.addView(mkSpace(28))
 
         // 加密包：给一个能直接解决问题的入口
         if (kind == ErrKind.ENCRYPTED && isRarLike()) {
             val pwd = mkButton(getString(com.moyue.comic.R.string.error_input_password)) { showPasswordDialog() }
-            root.addView(pwd, LinearLayout.LayoutParams(
+            body.addView(pwd, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
             ))
-            root.addView(mkSpace(10))
+            body.addView(mkSpace(10))
         }
 
         val retry = mkButton(getString(com.moyue.comic.R.string.error_retry), kind != ErrKind.ENCRYPTED) {
             retryOpen()
         }
         retryBtn = retry
-        root.addView(retry, LinearLayout.LayoutParams(
+        body.addView(retry, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
         ))
-        root.addView(mkSpace(10))
-        val back = mkButton(getString(com.moyue.comic.R.string.error_back), false) { finish() }
-        root.addView(back, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
-        ))
-        root.addView(mkSpace(10))
+        body.addView(mkSpace(10))
         val skip = mkButton(getString(com.moyue.comic.R.string.error_skip), false) {
             startActivity(Intent(this, LibraryActivity::class.java))
             finish()
         }
-        root.addView(skip, LinearLayout.LayoutParams(
+        body.addView(skip, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
+
+        val sv = ScrollView(this)
+        sv.addView(body)
+        root.addView(sv, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         return root
     }

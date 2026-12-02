@@ -21,7 +21,10 @@ object Prefs {
     private const val K_FLASH = "refresh_flash"
     private const val K_UI_SCALE = "ui_scale_pct"
     private const val K_CONTRAST = "render_contrast"
-    private const val K_AUTOCROP = "render_autocrop"
+    /** 1.3.4 及更早的裁边 key（值是布尔或档位字符串），1.3.5 起不再读取 */
+    private const val K_AUTOCROP_LEGACY = "render_autocrop"
+    /** 1.3.5 起的新 key：旧 key 里可能存着会裁掉浅色线稿的 "standard"，必须整体作废 */
+    private const val K_AUTOCROP = "render_crop_v2"
     private const val K_FIT_MODE = "reader_fit_mode"
     private const val K_PINNED = "shelf_pinned"
     private const val K_HIDDEN = "shelf_hidden"
@@ -132,12 +135,14 @@ object Prefs {
     }
 
     /**
-     * 阅读器裁边档位（默认「保守」，见 [PixelMath.CropLevel]）。
+     * 阅读器裁边档位（1.3.5 起默认 [PixelMath.CropLevel.OFF]）。
      *
-     * 1.3.3 及更早存的是 boolean（同名 key）。直接 getString 会抛
-     * ClassCastException，所以这里显式兜住旧值：true → 标准，false → 关。
-     * 旧 `true` 落到「标准」而不是「保守」：那一版用户是主动开着裁边的，
-     * 升级后立刻降成保守会让他们觉得功能「失灵」了。
+     * 1.3.4 的 key 里可能存着 `standard`：真机用它把页面顶部的浅色线稿
+     * （气泡、第一格上沿）整段裁掉了。1.3.5 换新 key 并且**不回读旧值**，
+     * 所有升级用户一律回到「关闭」——整页完整比省掉一点白边重要。
+     *
+     * 旧值仍留在 SharedPreferences 里，但不参与任何判断；用户在新 key 上
+     * 重新选过之后，旧值也不会有机会再被写回。
      */
     fun cropLevel(c: Context): PixelMath.CropLevel {
         val raw = try {
@@ -145,19 +150,14 @@ object Prefs {
         } catch (e: ClassCastException) {
             null
         }
-        if (raw == null) {
-            val legacy = try {
-                sp(c).getBoolean(K_AUTOCROP, true)
-            } catch (e: ClassCastException) {
-                true
-            }
-            return if (legacy) PixelMath.CropLevel.STANDARD else PixelMath.CropLevel.OFF
-        }
         return PixelMath.CropLevel.from(raw)
     }
 
     fun setCropLevel(c: Context, v: PixelMath.CropLevel) {
-        sp(c).edit().putString(K_AUTOCROP, v.code).apply()
+        sp(c).edit()
+            .putString(K_AUTOCROP, v.code)
+            .remove(K_AUTOCROP_LEGACY)
+            .apply()
     }
 
     fun libraryRoot(c: Context): String {

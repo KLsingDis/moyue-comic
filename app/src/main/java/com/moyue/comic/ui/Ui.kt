@@ -212,12 +212,48 @@ class CoverView @JvmOverloads constructor(
     }
 }
 
-/** 便捷：一行「标题 + 右侧按钮」的头栏 */
-fun Context.mkHeader(title: String): LinearLayout {
+/**
+ * 标准「返回」控件：所有二级页面左上角统一用它。
+ *
+ * 样式（12sp / CHIP 底 / 10×6 padding）和位置只在这里定义一次。1.3.4 之前
+ * 每个页面自己 `header.addView(back)`，而 `mkHeader` 的标题 `weight=1` 会把
+ * 后加的控件一路挤到**右上角**，于是返回键时左时右。返回键只在 [mkHeader]
+ * 的左侧槽位出现，页面不要再自己拼一份。
+ */
+fun Context.mkBackChip(
+    label: String? = null,
+    onClick: () -> Unit
+): TextView {
+    val b = mkText(label ?: getString(com.moyue.comic.R.string.back_arrow), 12f, false, INK)
+    b.setPadding(dp(10), dp(6), dp(10), dp(6))
+    b.setBackgroundColor(CHIP)
+    b.setOnClickListener { onClick() }
+    return b
+}
+
+/**
+ * 便捷：一行「返回（可选，永远在最左）+ 标题（占满剩余宽度）」，
+ * 调用方拿到后再往右追加页面自己的控件（视图切换、页码等）。
+ *
+ * @param backLabel 返回键文案；文件名浏览这类语义是「上一级」的页面可以换文案，
+ *                  但**位置和样式不变**，用户的操作习惯才是一致的。
+ */
+fun Context.mkHeader(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    backLabel: String? = null
+): LinearLayout {
     val ll = LinearLayout(this)
     ll.orientation = LinearLayout.HORIZONTAL
     ll.gravity = Gravity.CENTER_VERTICAL
-    ll.setPadding(dp(16), dp(12), dp(16), dp(10))
+    ll.setPadding(dp(12), dp(8), dp(12), dp(8))
+    if (onBack != null) {
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.marginEnd = dp(10)
+        ll.addView(mkBackChip(backLabel, onBack), lp)
+    }
     ll.addView(mkText(title, 19f, true, INK), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     return ll
 }

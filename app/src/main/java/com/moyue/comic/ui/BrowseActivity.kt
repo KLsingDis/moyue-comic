@@ -54,12 +54,13 @@ class BrowseActivity : AppCompatActivity() {
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(PAPER)
 
-        val header = mkHeader(getString(com.moyue.comic.R.string.tab_browse))
-        val up = mkText(getString(com.moyue.comic.R.string.back_up), 13f, false, INK)
-        up.setPadding(dp(10), dp(6), dp(10), dp(6))
-        up.setBackgroundColor(CHIP)
-        up.setOnClickListener { goUp() }
-        header.addView(up)
+        // 返回/上一级统一放在顶栏最左（与其它二级页同一位置、同一样式）。
+        // 浏览页的语义是「上一层目录」，到书库根再按就退出回书架。
+        val header = mkHeader(
+            getString(com.moyue.comic.R.string.tab_browse),
+            onBack = { goUp() },
+            backLabel = getString(com.moyue.comic.R.string.back_up)
+        )
         root.addView(header)
 
         crumb = mkText("", 11f, false, INK2)
@@ -85,8 +86,12 @@ class BrowseActivity : AppCompatActivity() {
                 render()
             } else finish()
         } else {
+            // 到了书库根就退出，不要一路往上走到 /sdcard（那等于绕过书库根）
+            val rootPath = File(Prefs.libraryRoot(this)).absolutePath
             val parent = dir.parentFile
-            if (parent != null) {
+            if (dir.absolutePath == rootPath || parent == null) {
+                finish()
+            } else {
                 dir = parent
                 render()
             }

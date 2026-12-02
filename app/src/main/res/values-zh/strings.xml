@@ -211,7 +211,7 @@
     <string name="settings_fit_page">整页</string>
     <string name="settings_fit_width">适应宽度</string>
     <string name="settings_autocrop">自动裁白边</string>
-    <string name="settings_autocrop_desc">裁掉每页四周的空白边。「保守」逐行逐列扫描，碰到第一处画面就停，不会把浅色内容裁掉。</string>
+    <string name="settings_autocrop_desc">裁掉每页四周的纯白边。判白只认接近纯白的纸面，任何浅灰线稿都会保留；默认关闭，保证整页完整。</string>
     <string name="settings_crop_off">关闭</string>
     <string name="settings_crop_conservative">保守</string>
     <string name="settings_crop_standard">标准</string>

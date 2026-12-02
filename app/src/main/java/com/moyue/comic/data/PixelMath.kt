@@ -11,8 +11,26 @@ package com.moyue.comic.data
  */
 object PixelMath {
 
-    /** 白边判定：亮度 >= 这个值当纸白 */
-    const val PAPER_LUMA = 236
+    /**
+     * 白边判定：亮度 >= 这个值才算「没被画过的纸面」。
+     *
+     * 旧值 236 太松。扫描件里的浅灰线稿、网点、气泡边框常落在 200~235，
+     * 缩略图上再被双线性平滑一次，就正好挤进 236 附近；整行因此被判成白边，
+     * 1.3.4 在真机上把页面顶部的「——春天」气泡与第一格上沿整段吃掉了。
+     *
+     * 1.3.5 提到 250，只放过接近纯白的纸面。代价是纸面本身偏灰（200~240）的
+     * 扫描件几乎不会被裁 —— 这正是要的方向：宁可留白边，也不能吃画面。
+     */
+    const val PAPER_LUMA = 250
+
+    /**
+     * 检测出的内容框至少要在**两个轴**上都占到这个比例，否则认定是误判、整页不裁。
+     *
+     * 白边上有脏点、纸纹、装订阴影时，零容忍扫描会停在这些像素上，框会缩成一个
+     * 很小的矩形；按它裁切等于把一颗脏点放大成整屏。真实漫画页的内容框远大于
+     * 25%（即便是留白很多的扉页），所以这条护栏不会误伤正常页面。
+     */
+    private const val MIN_CONTENT = 0.25f
 
     /**
      * 等比缩放进 box，返回 [w, h]。
@@ -98,34 +116,41 @@ object PixelMath {
     /**
      * 裁边档位。
      *
-     * 1.3.4 之前只有「开/关」一个布尔：判定方式是**整页扫描的包围盒** —— 只要某个
-     * 角落有一个非白像素，包围盒就往外扩，反之只要一页的边缘是浅色（灰底网点、
-     * 浅色对白、浅灰出血格），整条边就被当成白边吃掉。真机反馈「左下侧没了一小截」
-     * 就是浅色内容被当成白边。
+     * 1.3.3 及更早是包围盒 + 整行均值；1.3.4 改成「一行里允许 N% 非白像素」。
+     * 后者仍被真机证伪：细线稿一行里本来就只有几个像素，落在允差里就被当成
+     * 白边，扫描可以一路越过它往页面里走（照片里「——春天」气泡消失、
+     * 第三格只剩顶部，就是上下两条边都被越过了）。
      *
-     * 现在改成**逐边独立、逐行判定**：某一行/列有 ≥[blankRatio] 的像素是纸白才算白边，
-     * 碰到第一条非白行/列立刻停；且每条边最多裁掉该轴的 [maxEdge]，四边裁完必须
-     * 还剩 [minArea] 的面积，否则一律不裁。宁可少裁，也不能吃内容。
+     * 1.3.5 改成**零容忍**：一行/列里只要有**一个**像素暗于 [PAPER_LUMA]，
+     * 这条边立刻停住，不再往里扫。代价是「白边上有脏点/纸纹的扫描件不裁」，
+     * 换来的是任何浅色内容都不可能被当成白边。
+     *
+     * 另外两道护栏：
+     *  - 单边最多裁该轴的 [maxEdge]（保守 10% / 标准 20%）；
+     *  - 检测出的内容框在任一轴上小于 [MIN_CONTENT]（25%）就认定是误判，整页不裁。
+     *
+     * 第二条专治「白边上有个脏点」：脏点会让扫描停得很靠外，内容框只剩几个像素，
+     * 真裁下去就是把一个脏点放大成整屏。注意它检查的是**原始检测框**，
+     * 不是被 maxEdge 钳过的框 —— 钳过的框永远不小于 80%×80%，查不出误判。
      *
      * [code] 会落盘到 Prefs，**改名等于重置用户设置**，不要随手改。
      */
     enum class CropLevel(
         val code: String,
-        /** 一行/列里纸白像素占比达到这个值才算白边（0.99 = 允许 1% 杂点） */
-        val blankRatio: Float,
         /** 单边最多裁掉该轴的比例 */
-        val maxEdge: Float,
-        /** 裁完必须保留的最小面积比例 */
-        val minArea: Float
+        val maxEdge: Float
     ) {
-        OFF("off", 0f, 0f, 0f),
-        CONSERVATIVE("conservative", 0.99f, 0.15f, 0.60f),
-        STANDARD("standard", 0.95f, 0.25f, 0.45f);
+        /** 关：完全不裁。1.3.5 起的默认档 —— 整页完整优先于省一点白边 */
+        OFF("off", 0f),
+        /** 保守：零容忍判白 + 单边最多 10% */
+        CONSERVATIVE("conservative", 0.10f),
+        /** 标准：零容忍判白 + 单边最多 20% */
+        STANDARD("standard", 0.20f);
 
         companion object {
-            /** 未知值回落到 [CONSERVATIVE]（默认档），不返回 OFF —— 升级后不该突然多出白边 */
+            /** 未知值一律回落到 [OFF]：认不出来就别裁，绝不可能吃掉画面 */
             fun from(code: String?): CropLevel =
-                values().firstOrNull { it.code == code } ?: CONSERVATIVE
+                values().firstOrNull { it.code == code } ?: OFF
         }
     }
 
@@ -136,8 +161,12 @@ object PixelMath {
      *  1. 档位是 [CropLevel.OFF]；
      *  2. 整页纯白（判不出来）；
      *  3. 四边都没裁掉 2% 以上（裁了没意义，还多一次拷贝）；
-     *  4. 裁完剩下的面积小于 `minArea`（多半是整页浅灰，硬裁会把画面吃掉）；
+     *  4. 检测出的内容框在任一轴上都不到 [MIN_CONTENT]（多半是白边上的脏点/纸纹，
+     *     真裁下去会把脏点放大成整屏）；
      *  5. 参数非法。
+     *
+     * 判白是**零容忍**的：某行/列里只要有一个像素暗于 [threshold]，它就不算白边，
+     * 这条边的扫描立即停止。这样细线稿、浅灰网点、气泡边框都不可能被跨过。
      *
      * @param margin 判定后向外扩的像素，避免把贴边的描边切掉
      */
@@ -152,25 +181,27 @@ object PixelMath {
         if (level == CropLevel.OFF) return null
         if (w <= 0 || h <= 0 || argb.size < w * h) return null
 
-        // 一行/列允许的非白像素个数：CONSERVATIVE 是 1%，STANDARD 是 5%
-        val allowRow = ((1f - level.blankRatio) * w).toInt()
-        val allowCol = ((1f - level.blankRatio) * h).toInt()
-
-        // 逐边向内扫描：白边行/列直接跳过，碰到第一条「不够白」的行/列就停，
-        // 绝不越过它继续找内容（这正是旧包围盒算法吃掉浅色内容的根因）
+        // 逐边向内扫描：全白的行/列直接跳过，碰到第一条含任何墨色的行/列就停。
+        // 绝不越过它继续找内容 —— 越过去就是 1.3.4 吃掉浅色线稿的根因。
         var top = 0
-        while (top < h && rowBlank(argb, top * w, w, threshold, allowRow)) top++
+        while (top < h && rowBlank(argb, top * w, w, threshold)) top++
         if (top >= h) return null          // 整页都是白边
 
         var bottom = h - 1
-        while (bottom > top && rowBlank(argb, bottom * w, w, threshold, allowRow)) bottom--
+        while (bottom > top && rowBlank(argb, bottom * w, w, threshold)) bottom--
 
         var left = 0
-        while (left < w && colBlank(argb, left, w, h, threshold, allowCol)) left++
+        while (left < w && colBlank(argb, left, w, h, threshold)) left++
         if (left >= w) return null
 
         var right = w - 1
-        while (right > left && colBlank(argb, right, w, h, threshold, allowCol)) right--
+        while (right > left && colBlank(argb, right, w, h, threshold)) right--
+
+        // 误判护栏：内容框太窄或太矮，说明扫描停在脏点/纸纹上，不是真的内容区。
+        // 必须用**钳制前**的框来判断 —— maxEdge 钳过的框永远 ≥80%×80%，查不出来。
+        val rawW = right - left + 1
+        val rawH = bottom - top + 1
+        if (rawW < w * MIN_CONTENT || rawH < h * MIN_CONTENT) return null
 
         // 单边上限：任何一边都不许裁掉超过该轴 maxEdge，防止把浅色出血页裁成一张窄条
         val maxCutX = (w * level.maxEdge).toInt()
@@ -190,35 +221,23 @@ object PixelMath {
 
         // 没裁掉多少：不值得付出一次 bitmap 拷贝
         if (cw >= w * 0.98 && ch >= h * 0.98) return null
-        // 裁得太多：一定是判错了（比如整页是一片浅灰），保住原图
-        if (cw * ch < (w.toLong() * h * level.minArea).toLong()) return null
         return intArrayOf(l, t, r, b)
     }
 
-    /** 从 offset 开始的 len 个像素里，非纸白像素不超过 allow 个就算白边 */
-    private fun rowBlank(px: IntArray, offset: Int, len: Int, threshold: Int, allow: Int): Boolean {
-        var nonWhite = 0
+    /** 从 offset 开始的 len 个像素**全部**是纸白才算白边（零容忍） */
+    private fun rowBlank(px: IntArray, offset: Int, len: Int, threshold: Int): Boolean {
         for (i in 0 until len) {
-            if (luma(px[offset + i]) < threshold) {
-                nonWhite++
-                if (nonWhite > allow) return false
-            }
+            if (luma(px[offset + i]) < threshold) return false
         }
         return true
     }
 
-    /** 第 x 列（w 个像素一行的跨度）里，非纸白像素不超过 allow 个就算白边 */
-    private fun colBlank(
-        px: IntArray, x: Int, w: Int, h: Int, threshold: Int, allow: Int
-    ): Boolean {
-        var nonWhite = 0
+    /** 第 x 列（w 个像素一行的跨度）里**全部**是纸白才算白边（零容忍） */
+    private fun colBlank(px: IntArray, x: Int, w: Int, h: Int, threshold: Int): Boolean {
         var i = x
         var y = 0
         while (y < h) {
-            if (luma(px[i]) < threshold) {
-                nonWhite++
-                if (nonWhite > allow) return false
-            }
+            if (luma(px[i]) < threshold) return false
             i += w
             y++
         }

@@ -16,8 +16,15 @@ import kotlin.math.max
  */
 object PageImage {
 
-    /** 白边检测用的缩略图宽度上限：越小越快，判断精度足够 */
-    private const val SCAN_W = 240
+    /**
+     * 白边检测用的缩略图宽度。
+     *
+     * 1.3.4 是 240：一张 1200 宽的扫描页缩到 240 后，1~2px 的细线会淡到接近纸白，
+     * 再叠加「允许 1% 非白」，细线稿就被判成白边了。1.3.5 提到 360，并配合
+     * [PixelMath.PAPER_LUMA] 的零容忍判白：宁可多花几毫秒，也不能把线稿扫没。
+     * 360×540 的取像素数组约 0.8MB，A7 上多花的时间在解码总耗时里可以忽略。
+     */
+    private const val SCAN_W = 360
 
     /** 处理结果：位图 + 是否真的裁掉了白边（诊断面板要显示） */
     data class Result(val bitmap: Bitmap?, val cropped: Boolean)
@@ -108,7 +115,7 @@ object PageImage {
 
     /**
      * 在缩略图上找内容框，再映射回原图坐标。
-     * 缩略图上误判 1px ≈ 原图 4~5px，用 margin 兜住，避免切掉贴边描边。
+     * 缩略图上误判 1px ≈ 原图 3~4px，用 margin 兜住，避免切掉贴边描边。
      */
     private fun detectContent(bmp: Bitmap, level: PixelMath.CropLevel): IntArray? {
         val scale = if (bmp.width > SCAN_W) bmp.width.toFloat() / SCAN_W else 1f

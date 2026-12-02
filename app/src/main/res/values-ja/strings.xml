@@ -211,7 +211,7 @@
     <string name="settings_fit_page">全体</string>
     <string name="settings_fit_width">幅に合わせる</string>
     <string name="settings_autocrop">余白の自動トリミング</string>
-    <string name="settings_autocrop_desc">各ページ周囲の白い余白を切り落とします。「控えめ」は行・列ごとに走査し、最初に絵柄が見えた時点で止まるため、淡い内容を切り落としません。</string>
+    <string name="settings_autocrop_desc">各ページ周囲の純白の余白だけを切り落とします。薄いグレーの線画があればそこで止まり、初期設定はオフで全ページを表示します。</string>
     <string name="settings_crop_off">オフ</string>
     <string name="settings_crop_conservative">控えめ</string>
     <string name="settings_crop_standard">標準</string>

@@ -211,7 +211,7 @@
     <string name="settings_fit_page">Whole page</string>
     <string name="settings_fit_width">Fit width</string>
     <string name="settings_autocrop">Auto Crop Margins</string>
-    <string name="settings_autocrop_desc">Crops the blank border around each page. Conservative scans row by row and stops at the first hint of artwork, so light-toned content is never eaten.</string>
+    <string name="settings_autocrop_desc">Crops only the pure-white border around each page. Any off-white or light line art stops the scan; off by default so the whole page is always shown.</string>
     <string name="settings_crop_off">Off</string>
     <string name="settings_crop_conservative">Conservative</string>
     <string name="settings_crop_standard">Standard</string>
