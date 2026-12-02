@@ -562,13 +562,19 @@ class ReaderActivity : AppCompatActivity() {
         Analytics.log(this, "full_refresh", "mode" to mode, "index" to pageNo, "ok" to ok)
     }
 
+    /**
+     * 落盘进度。
+     *
+     * `force=true` 走 `commit()` 同步写：快速返回、覆盖安装、进程被杀时
+     * `apply()` 的异步刷盘可能根本来不及，用户看到的就是「进度没了」。
+     */
     private fun saveProgress(force: Boolean) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastSave < 3000) return
+        if (!force && now - lastSave < 1000) return
         lastSave = now
-        ProgressStore.setWork(this, series.packageId, series.seriesId, index + 1, total)
+        ProgressStore.setWork(this, series.packageId, series.seriesId, index + 1, total, force)
         source?.pageName(index)?.takeIf { it.isNotEmpty() }?.let {
-            ProgressStore.markEntryRead(this, series.packageId, it)
+            ProgressStore.markEntryRead(this, series.packageId, it, force)
         }
     }
 
@@ -592,9 +598,20 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 进度落盘有三道保险：翻页节流（1s）、[onStop]、[onPause]。
+     *
+     * 只挂 onPause 是不够的：小米阅读器上「快速退出」会直接杀进程，onPause 之后
+     * 的异步写还没刷完盘就没了；onStop 在 onPause 之后仍有机会补一次同步写。
+     */
+    override fun onStop() {
+        super.onStop()
+        if (::series.isInitialized) saveProgress(true)
+    }
+
     override fun onPause() {
         super.onPause()
-        saveProgress(true)
+        if (::series.isInitialized) saveProgress(true)
         Analytics.log(this, "session_end",
             "n" to flips,
             "ms" to (System.currentTimeMillis() - sessionStart).coerceAtMost(86_400_000),
@@ -605,6 +622,8 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // 必须赶在 source.close() 之前：晚一步 pageName(index) 就取不到条目名了
+        if (::series.isInitialized) saveProgress(true)
         super.onDestroy()
         renderJob?.cancel()
         prefetchJob?.cancel()

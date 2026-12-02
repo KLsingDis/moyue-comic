@@ -123,15 +123,22 @@ object RarEngine {
         }
     }
 
-    /** 包内图片条目名（未排序，路径统一为 `/` 分隔）；跨卷条目已合并 */
-    fun imageNames(file: File, password: String? = null): List<String> {
+    /**
+     * 包内全部条目名（不筛图片，路径统一为 `/` 分隔）；跨卷条目已合并。
+     * 判「包里还有没有子压缩包」要看全量条目，光看图片名是看不出来的。
+     */
+    fun allNames(file: File, password: String? = null): List<String> {
         val h = open(file, password)
         return try {
-            h.names.filter { ArchiveEngine.extName(it) in ArchiveEngine.IMAGE_EXT }
+            h.names
         } finally {
             h.closeAll()
         }
     }
+
+    /** 包内图片条目名（未排序，路径统一为 `/` 分隔）；跨卷条目已合并 */
+    fun imageNames(file: File, password: String? = null): List<String> =
+        allNames(file, password).filter { ArchiveEngine.extName(it) in ArchiveEngine.IMAGE_EXT }
 
     /** 固实标记 + 是否加密，一次性读出来（打开后立即关句柄，避免文件锁泄漏） */
     fun probe(file: File, password: String? = null): Pair<Boolean, Boolean> {

@@ -114,7 +114,7 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 一键发版：
 
 ```powershell
-.\scripts\release.ps1 -VersionName 1.3.2 -VersionCode 7
+.\scripts\release.ps1 -VersionName 1.3.3 -VersionCode 8
 ```
 
 脚本会依次：
@@ -134,15 +134,16 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 
 ## 当前状态与下一步
 
-- 当前版本 `1.3.2`（`versionCode = 7`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.1
-- 单测：5 个测试类 **75 个用例 0 失败**，其中 4 个 `RealArchiveTest` 用例需真实样本包，默认跳过（`-PsamplesDir=...` 可启用）。
+- 当前版本 `1.3.3`（`versionCode = 8`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.2
+- 单测：5 个测试类 **81 个用例 0 失败**，其中 4 个 `RealArchiveTest` 用例需真实样本包，默认跳过（`-PsamplesDir=...` 可启用）。
 - 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内文件树（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n。
 - 1.3.1 修复真机（小米阅读器 6"/1024×768/212PPI/Android 8.1）三个问题：顶栏遮挡、UI 颗粒感、画面发糊。方案见 `docs/墨水屏画质修复方案-v1.md`。
 - 1.3.2 做阅读清晰度二轮：对比度四档（默认轻度）、页面适配「整页 / 适应宽度」、分步减半、`sp()` 取整；翻页链路改单 Job 取消 + 预取下一页 + 页码后置（R4）。方案见同文档第 10 节。
+- 1.3.3 修两项真机反馈：①**快速退出丢进度**——`onStop`/`onPause`/`onDestroy` 三处兜底且走 `commit()` 同步写，`onDestroy` 抢在 `source.close()` 之前，翻页节流 3s→1s；②**点压缩包默认直读**——`ArchiveEngine.needsTreeEntry()` 判定，只有包中包（内层还有 `.zip/.cbz/.cbr/.rar/.pdf`）或拆出多作品才进 `ArchiveTreeActivity`，其余直接进系列页；判定放在点击时（`BrowseActivity.route()`），行标签统一「打开」。
 - 已知限制：RAR5 不支持（引导转 CBZ）；SAF 模式下分卷 RAR 的兄弟卷不可见；加密 ZIP 不支持。
 - 未做锐化与抖动：A7 四核 + 1GB 上翻页延迟风险大于收益。
 - 边角情形：若设备连 `xdpi` 也虚报（诊断面板显示倍率 ×1.00 但屏幕确实是 212PPI），自动归一失效，需在设置页手动选 130%。
-- 待真机验证（1.3.2）：「整页 + 轻度」与「适应宽度 + 轻度」两档手感对比，以及设置页诊断面板四行数据（面板/窗口尺寸、dpi、倍率、页面解码耗时）。
+- 待真机验证（1.3.3）：快速退出（返回即杀进程）后进度是否保住、单行本是否直接开读、合集/包中包是否仍进文件树；以及 1.3.2 遗留两项——「整页 + 轻度」与「适应宽度 + 轻度」手感对比、设置页诊断面板四行数据（面板/窗口尺寸、dpi、倍率、页面解码耗时）。
 
 ## 环境注意（踩过的坑）
 

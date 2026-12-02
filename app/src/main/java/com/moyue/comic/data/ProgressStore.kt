@@ -35,9 +35,13 @@ object ProgressStore {
     }
 
     @Synchronized
-    private fun persist(c: Context) {
-        c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_JSON, data(c).toString()).apply()
+    private fun persist(c: Context, sync: Boolean = false) {
+        val sp = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        val json = data(c).toString()
+        // sync=true 走 commit()：覆盖安装 / 杀进程时 apply() 的异步写可能永远落不了盘，
+        // 而进度丢了用户是能直接看出来的（「明明看到第 30 页，重装回来是第 1 页」）。
+        if (sync) sp.edit().putString(KEY_JSON, json).commit()
+        else sp.edit().putString(KEY_JSON, json).apply()
     }
 
     private fun workKey(pkg: String, seriesId: String) = "w:$pkg:$seriesId"
@@ -52,22 +56,22 @@ object ProgressStore {
         )
     }
 
-    fun setWork(c: Context, pkg: String, seriesId: String, pageIndex: Int, total: Int) {
+    fun setWork(c: Context, pkg: String, seriesId: String, pageIndex: Int, total: Int, sync: Boolean = false) {
         val o = JSONObject()
         o.put("p", pageIndex)
         o.put("t", total)
         o.put("u", System.currentTimeMillis())
         data(c).put(workKey(pkg, seriesId), o)
-        persist(c)
+        persist(c, sync)
     }
 
-    fun markEntryRead(c: Context, pkg: String, entryPath: String) {
+    fun markEntryRead(c: Context, pkg: String, entryPath: String, sync: Boolean = false) {
         val o = JSONObject()
         o.put("p", 1)
         o.put("t", 1)
         o.put("u", System.currentTimeMillis())
         data(c).put(entryKey(pkg, entryPath), o)
-        persist(c)
+        persist(c, sync)
     }
 
     fun isEntryRead(c: Context, pkg: String, entryPath: String): Boolean =

@@ -41,8 +41,6 @@
     <!-- 瀏覽 -->
     <string name="browse_saf_root">已授權目錄</string>
     <string name="browse_enter">進入</string>
-    <string name="browse_open_tree">進包內</string>
-    <string name="browse_read">開讀</string>
     <string name="browse_tag_archive">壓縮檔</string>
     <string name="browse_tag_cbr">CBR</string>
     <string name="browse_tag_pdf">PDF</string>
@@ -85,8 +83,8 @@
     <string name="settings_language_ja">日本語</string>
     <string name="settings_virtual_series">虛擬系列自動拆分</string>
     <string name="settings_virtual_series_desc">關閉則多作品壓縮檔按單卷處理</string>
-    <string name="settings_enter_archive">點壓縮檔進入包內檔案樹</string>
-    <string name="settings_enter_archive_desc">關閉則直接按作品/單卷開讀（U3 開關，預設開啟）</string>
+    <string name="settings_enter_archive">合集/包中包時進檔案樹</string>
+    <string name="settings_enter_archive_desc">僅當包內還有子壓縮檔或多個作品時才進檔案樹，單行本直接開讀（預設開啟）</string>
     <string name="settings_split_threshold">拆分信賴度閾值</string>
     <string name="settings_threshold_high">高</string>
     <string name="settings_threshold_medium">中</string>

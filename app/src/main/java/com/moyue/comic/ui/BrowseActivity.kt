@@ -99,8 +99,10 @@ class BrowseActivity : AppCompatActivity() {
     private fun render() {
         val dirLabel = getString(com.moyue.comic.R.string.folder)
         val enterLabel = getString(com.moyue.comic.R.string.browse_enter)
-        val openTreeLabel = getString(com.moyue.comic.R.string.browse_open_tree)
-        val readLabel = getString(com.moyue.comic.R.string.browse_read)
+        // 压缩包一律显示中性的「打开」：到底进文件树还是直接开读，
+        // 要看包里是不是还有子包/多作品，那个判断必须开包才知道，
+        // 不能放在列表渲染里（一屏几十个包 = 几十次 IO）。
+        val openLabel = getString(com.moyue.comic.R.string.open)
         val tagArchive = getString(com.moyue.comic.R.string.browse_tag_archive)
         val tagCbr = getString(com.moyue.comic.R.string.browse_tag_cbr)
         val tagPdf = getString(com.moyue.comic.R.string.browse_tag_pdf)
@@ -121,9 +123,7 @@ class BrowseActivity : AppCompatActivity() {
                                 else -> tagOther
                             }
                             val sub = "${n.size / 1024} KB · $tag"
-                            val canEnter = Prefs.enterArchiveTree(this@BrowseActivity) &&
-                                SafScanner.isReadableName(n.name)
-                            Row(n.name, false, sub, if (canEnter) openTreeLabel else readLabel, null, n)
+                            Row(n.name, false, sub, openLabel, null, n)
                         }
                     }
                 }
@@ -153,9 +153,8 @@ class BrowseActivity : AppCompatActivity() {
                         "cbr", "rar" -> tagCbr
                         else -> tagPdf
                     }
-                    val canEnter = Prefs.enterArchiveTree(this) && ArchiveEngine.isArchive(f)
                     rows.add(Row(f.name, false, "${f.length() / 1024} KB · $tag",
-                        if (canEnter) openTreeLabel else readLabel, f, null))
+                        openLabel, f, null))
                 }
             }
         }
@@ -181,14 +180,6 @@ class BrowseActivity : AppCompatActivity() {
     }
 
     private fun openSafFile(node: SafNode) {
-        val enterTree = Prefs.enterArchiveTree(this) && SafScanner.isReadableName(node.name)
-        if (enterTree) {
-            Analytics.log(this, "archive_enter", "src" to "saf", "fmt" to ext(node.name))
-            startActivity(Intent(this, ArchiveTreeActivity::class.java)
-                .putExtra("packagePath", node.uri.toString())
-                .putExtra("sourceType", VirtualSeries.SOURCE_SAF))
-            return
-        }
         lifecycleScope.launch {
             val local = withContext(Dispatchers.IO) { SafScanner.materialize(this@BrowseActivity, node) }
             if (local == null) {
@@ -196,26 +187,25 @@ class BrowseActivity : AppCompatActivity() {
                     .putExtra("kind", "DAMAGED"))
                 return@launch
             }
-            readPackage(local, node.uri.toString(), VirtualSeries.SOURCE_SAF)
+            route(local, node.uri.toString(), VirtualSeries.SOURCE_SAF)
         }
     }
 
     private fun openArchive(packagePath: String, sourceType: String) {
-        val enterTree = Prefs.enterArchiveTree(this) && ArchiveEngine.isReadable(File(packagePath))
-        if (enterTree) {
-            Analytics.log(this, "archive_enter", "src" to sourceType, "fmt" to ext(packagePath))
-            startActivity(Intent(this, ArchiveTreeActivity::class.java)
-                .putExtra("packagePath", packagePath)
-                .putExtra("sourceType", sourceType))
-            return
-        }
         lifecycleScope.launch {
-            readPackage(File(packagePath), packagePath, sourceType)
+            route(File(packagePath), packagePath, sourceType)
         }
     }
 
-    /** U3 关闭时：跳过文件树，直接按作品/单卷开读 */
-    private suspend fun readPackage(local: File, sourceKey: String, sourceType: String) {
+    /**
+     * 点一个包之后的唯一分岔口：进包内文件树，还是直接开读。
+     *
+     * 判定必须先开包（包中包/多作品只有开包才知道），所以只能放在**点击时**做，
+     * 不能放进 [render] 的列表循环里 —— 一屏几十个包就是几十次磁盘 IO。
+     *
+     * 这里顺便把 [ArchiveEngine.openSeries] 的结果留着复用：真直读时就不用再开一次包。
+     */
+    private suspend fun route(local: File, sourceKey: String, sourceType: String) {
         var errKind = "DAMAGED"
         val series = withContext(Dispatchers.IO) {
             try {
@@ -231,21 +221,45 @@ class BrowseActivity : AppCompatActivity() {
                 emptyList<VirtualSeries>()
             }
         }
-        if (series.isEmpty()) {
-            startActivity(
-                Intent(this@BrowseActivity, ErrorActivity::class.java)
-                    .putExtra("kind", errKind)
-                    .putExtra("packagePath", sourceKey)
-                    .putExtra("sourceType", sourceType)
-            )
+        // 纯「包中包」的合集（里层才是漫画，顶层没有图）开不出系列，
+        // 这时唯一能去的地方就是文件树，不能报损坏。
+        val wantsTree = Prefs.enterArchiveTree(this)
+        val enterTree = if (series.isEmpty()) {
+            withContext(Dispatchers.IO) { ArchiveEngine.hasInnerArchives(local) }
+        } else {
+            wantsTree && withContext(Dispatchers.IO) { ArchiveEngine.needsTreeEntry(local, series) }
+        }
+
+        val format = ArchiveEngine.ext(local)
+        if (enterTree) {
+            // 合集/包中包才值得多一层：让用户自己选具体哪一本
+            Analytics.log(this, "archive_enter", "src" to sourceType, "fmt" to format,
+                "works" to series.size)
+            startActivity(Intent(this, ArchiveTreeActivity::class.java)
+                .putExtra("packagePath", sourceKey)
+                .putExtra("sourceType", sourceType))
             return
         }
+        if (series.isEmpty()) {
+            fail(errKind, sourceKey, sourceType)
+            return
+        }
+
         SeriesRepo.putAll(series)
-        startActivity(Intent(this@BrowseActivity, SeriesActivity::class.java)
+        Analytics.log(this, "archive_direct_read", "src" to sourceType, "fmt" to format,
+            "works" to series.size)
+        startActivity(Intent(this, SeriesActivity::class.java)
             .putExtra("seriesId", series.first().seriesId))
     }
 
-    private fun ext(name: String): String = name.substringAfterLast('.', "").lowercase()
+    private fun fail(kind: String, sourceKey: String, sourceType: String) {
+        startActivity(
+            Intent(this@BrowseActivity, ErrorActivity::class.java)
+                .putExtra("kind", kind)
+                .putExtra("packagePath", sourceKey)
+                .putExtra("sourceType", sourceType)
+        )
+    }
 
     private data class Row(
         val name: String,

@@ -41,8 +41,6 @@
     <!-- 参照 -->
     <string name="browse_saf_root">許可済みフォルダ</string>
     <string name="browse_enter">開く</string>
-    <string name="browse_open_tree">中身を見る</string>
-    <string name="browse_read">読む</string>
     <string name="browse_tag_archive">アーカイブ</string>
     <string name="browse_tag_cbr">CBR</string>
     <string name="browse_tag_pdf">PDF</string>
@@ -85,8 +83,8 @@
     <string name="settings_language_ja">日本語</string>
     <string name="settings_virtual_series">複数作品の自動分割</string>
     <string name="settings_virtual_series_desc">オフにすると書庫全体を 1 冊として扱います</string>
-    <string name="settings_enter_archive">タップ時に書庫内のファイルツリーを表示</string>
-    <string name="settings_enter_archive_desc">オフの場合は直接作品/リーダーを開きます（U3 設定・デフォルトオン）</string>
+    <string name="settings_enter_archive">合集・入れ子書庫のときツリーを表示</string>
+    <string name="settings_enter_archive_desc">書庫内に別の書庫や複数作品がある場合のみツリーを表示。単行本は直接開きます（デフォルトオン）</string>
     <string name="settings_split_threshold">分割判定のしきい値</string>
     <string name="settings_threshold_high">高</string>
     <string name="settings_threshold_medium">中</string>

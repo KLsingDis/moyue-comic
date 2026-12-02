@@ -3,6 +3,7 @@ package com.moyue.comic
 import com.moyue.comic.data.ArchiveEngine
 import com.moyue.comic.model.SplitMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -191,6 +192,56 @@ class ArchiveSplitTest {
         assertEquals("12", ArchiveEngine.prefixKey("12_001.jpg"))
         // 无页码后缀的文件名保持原样
         assertEquals("001_cover", ArchiveEngine.prefixKey("001_cover.jpg"))
+    }
+
+    @Test
+    fun hasInnerArchives_detectsNestedPackages() {
+        val nested = makeZip("包中包.zip", listOf(
+            "第1卷.zip" to img(1),
+            "第2卷.cbz" to img(2),
+            "说明.txt" to img(3)
+        ))
+        assertTrue(
+            "条目里出现 .zip/.cbz 就该进文件树",
+            ArchiveEngine.hasInnerArchives(nested, "zip")
+        )
+
+        val plain = makeZip("单行本.zip", pages("", 5))
+        assertFalse(
+            "纯图片包不该被判成包中包",
+            ArchiveEngine.hasInnerArchives(plain, "zip")
+        )
+    }
+
+    @Test
+    fun needsTreeEntry_onlyForCollections() {
+        val single = makeZip("单行本.zip", pages("", 6))
+        assertFalse(
+            "单行本必须直接开读，不能跳文件树",
+            ArchiveEngine.needsTreeEntry(single)
+        )
+
+        val collection = makeZip("两卷合集.zip", pages("第一卷/", 4) + pages("第二卷/", 4))
+        assertTrue(
+            "拆得出多个作品就值得进文件树",
+            ArchiveEngine.needsTreeEntry(collection)
+        )
+
+        // 扫描阶段已算好系列时走同一结论（省一次开包）
+        val known = ArchiveEngine.openSeries(collection, true, "normal")
+        assertTrue(ArchiveEngine.needsTreeEntry(collection, known))
+
+        // 不支持整包拆分的包里还套着子包：也必须进树，否则里层内容没入口
+        val nestedOnly = makeZip("包中包.zip", listOf("第1卷.zip" to img(1)))
+        assertTrue(ArchiveEngine.needsTreeEntry(nestedOnly))
+    }
+
+    @Test
+    fun needsTreeEntry_neverForPdf() {
+        // PDF 是单条目结构，永远直读（hasInnerArchives 对 pdf 恒 false）
+        val pdf = File(tmp.root, "单本.pdf")
+        pdf.writeBytes(ByteArray(8))
+        assertFalse(ArchiveEngine.needsTreeEntry(pdf))
     }
 
     @Test

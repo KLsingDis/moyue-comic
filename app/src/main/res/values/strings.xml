@@ -41,8 +41,6 @@
     <!-- Browse -->
     <string name="browse_saf_root">Authorized Folder</string>
     <string name="browse_enter">Enter</string>
-    <string name="browse_open_tree">Browse</string>
-    <string name="browse_read">Read</string>
     <string name="browse_tag_archive">Archive</string>
     <string name="browse_tag_cbr">CBR</string>
     <string name="browse_tag_pdf">PDF</string>
@@ -85,8 +83,8 @@
     <string name="settings_language_ja">日本語</string>
     <string name="settings_virtual_series">Auto-split Multi-work Archives</string>
     <string name="settings_virtual_series_desc">When off, each archive is treated as a single volume</string>
-    <string name="settings_enter_archive">Browse Archive Tree on Tap</string>
-    <string name="settings_enter_archive_desc">When off, tapping an archive opens reader/series directly (U3, on by default)</string>
+    <string name="settings_enter_archive">Archive Tree for Collections</string>
+    <string name="settings_enter_archive_desc">Only when the archive nests other archives or holds multiple works; single volumes open directly (on by default)</string>
     <string name="settings_split_threshold">Split Confidence Threshold</string>
     <string name="settings_threshold_high">High</string>
     <string name="settings_threshold_medium">Medium</string>

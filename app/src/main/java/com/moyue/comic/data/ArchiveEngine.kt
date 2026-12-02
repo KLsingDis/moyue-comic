@@ -25,6 +25,9 @@ object ArchiveEngine {
     private val ARCHIVE = setOf("cbz", "zip", "cbr", "rar")
     private val PDF = setOf("pdf")
 
+    /** 视为「包中包」的扩展名：条目名命中即说明这个包里还套着别的可读包 */
+    private val INNER_ARCHIVE = ARCHIVE + PDF
+
     fun ext(f: File): String = f.name.substringAfterLast('.', "").lowercase()
     fun isArchive(f: File): Boolean = f.isFile && ext(f) in ARCHIVE
     fun isPdf(f: File): Boolean = f.isFile && ext(f) in PDF
@@ -105,6 +108,66 @@ object ArchiveEngine {
         }
         if (names.isEmpty()) throw ArchiveException(ErrKind.DAMAGED, "no images")
         return names
+    }
+
+    /**
+     * 包里是否还套着别的可读包（包中包）。
+     *
+     * 只做一次目录/条目表遍历，不解压任何内容：ZIP 读中央目录，RAR 读头部。
+     * PDF 结构上没有「条目」概念，恒为 false。
+     */
+    fun hasInnerArchives(f: File, format: String = ext(f)): Boolean = try {
+        when (format) {
+            "cbr", "rar" -> RarEngine.allNames(f).any { extName(it) in INNER_ARCHIVE }
+            "pdf" -> false
+            else -> ZipFile(f).use { zf ->
+                val en = zf.entries()
+                var found = false
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    if (!e.isDirectory && extName(e.name) in INNER_ARCHIVE) {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * 点一个包时该「进包内文件树」还是「直接开读」。
+     *
+     * 默认直接开读 —— 单行本占绝大多数，多跳一层文件树只是多一次点击。
+     * 只有下面两种「包里确实不止一本」的情形才值得先进树：
+     *  1. 包中包（里面还有 zip/rar/pdf，得让用户选具体哪一本）；
+     *  2. [openSeries] 拆出多个虚拟系列（合集）；
+     *  3. 扫描阶段已标记 `workCount > 1`（同包多作品）。
+     *
+     * @param known 扫描阶段已算好的系列列表（可省一次开包）；null 时现场解析
+     */
+    fun needsTreeEntry(
+        f: File,
+        known: List<VirtualSeries>? = null,
+        virtualSeriesOn: Boolean = true,
+        threshold: String = "medium"
+    ): Boolean {
+        if (!isArchive(f)) return false   // PDF 单条目，一定直读
+        if (known != null) {
+            if (known.size > 1) return true
+            if ((known.firstOrNull()?.workCount ?: 1) > 1) return true
+            return hasInnerArchives(f)
+        }
+        val series = try {
+            openSeries(f, virtualSeriesOn, threshold)
+        } catch (e: Exception) {
+            emptyList<VirtualSeries>()
+        }
+        if (series.size > 1) return true
+        if ((series.firstOrNull()?.workCount ?: 1) > 1) return true
+        return hasInnerArchives(f)
     }
 
     /**
