@@ -1,0 +1,124 @@
+package com.moyue.comic.ui
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import com.moyue.comic.data.Analytics
+import com.moyue.comic.data.Prefs
+
+class PermissionGuideActivity : AppCompatActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(buildUi())
+    }
+
+    private fun buildUi(): View {
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(PAPER)
+        root.setPadding(dp(22), dp(40), dp(22), dp(24))
+
+        root.addView(mkText(getString(com.moyue.comic.R.string.perm_title), 19f, true, INK))
+        root.addView(mkSpace(12))
+        root.addView(mkText(getString(com.moyue.comic.R.string.perm_desc), 13f, false, INK2))
+        root.addView(mkSpace(26))
+
+        val bAll = mkButton(getString(com.moyue.comic.R.string.perm_all_files)) { requestAllFiles() }
+        root.addView(bAll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        ))
+        root.addView(mkSpace(12))
+
+        val bSaf = mkButton(getString(com.moyue.comic.R.string.perm_saf), false) { requestSafTree() }
+        root.addView(bSaf, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+        ))
+
+        root.addView(mkSpace(20))
+        val bGo = mkButton(getString(com.moyue.comic.R.string.perm_continue), false) {
+            if (hasAccess()) {
+                startActivity(Intent(this, LibraryActivity::class.java))
+            } else {
+                Toast.makeText(this, "尚未获得文件访问权限", Toast.LENGTH_SHORT).show()
+            }
+            finish()
+        }
+        root.addView(bGo, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
+
+        root.addView(mkSpace(20))
+        root.addView(mkText(
+            "说明：墨阅只在本机读取漫画文件，绝不上传、不联网。所有文件访问用于扫描大目录；" +
+                "单目录授权更小权限，但仅能扫描你选中的那一个目录。",
+            11f, false, INK2
+        ))
+        return root
+    }
+
+    private fun hasAccess(): Boolean {
+        if (Prefs.safTreeUri(this).isNotEmpty()) return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestAllFiles() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val i = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                i.data = Uri.parse("package:$packageName")
+                startActivity(i)
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 1001)
+        }
+    }
+
+    private fun requestSafTree() {
+        try {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            startActivityForResult(i, 1002)
+        } catch (e: Exception) {
+            Toast.makeText(this, "当前设备不支持目录选择", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 1002 && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (e: Exception) { }
+                // 真正落地：记住 tree uri 并切到单目录模式，书架与浏览页按此分流
+                Prefs.setSafTreeUri(this, uri.toString())
+                Prefs.setLibraryRoot(this, uri.toString())
+                Analytics.log(this, "setting_toggle", "mode" to "saf_root", "src" to "guide")
+                Toast.makeText(this, "已授权该目录（单目录模式）", Toast.LENGTH_SHORT).show()
+                startActivity(Intent(this, LibraryActivity::class.java))
+                finish()
+            }
+        }
+    }
+}

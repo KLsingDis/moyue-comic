@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 诊断日志导出目录：应用自己的外部私有目录，不涉及用户漫画文件 -->
+    <external-files-path name="diag" path="diag/" />
+    <cache-path name="cache" path="." />
+</paths>

@@ -1,0 +1,74 @@
+<resources>
+    <string name="app_name">墨阅漫画</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_library">书架</string>
+    <string name="tab_browse">浏览</string>
+    <string name="tab_settings">设置</string>
+
+    <!-- 书架 -->
+    <string name="library_title">我的书架</string>
+    <string name="library_empty">还没有漫画，去「浏览」添加一个文件夹吧</string>
+    <string name="library_view_grid">网格</string>
+    <string name="library_view_list">列表</string>
+    <string name="badge_same_package">同包</string>
+    <string name="library_pending">待导入 · 点开即导入</string>
+    <string name="library_importing">正在导入《%1$s》…</string>
+    <string name="library_import_failed">导入《%1$s》失败</string>
+    <string name="library_lazy_mode">单目录授权 · 按需导入（首扫只读目录，打开某包时才导入）</string>
+    <string name="library_lazy_count">共 %1$d 部 · 按需导入</string>
+
+    <!-- 系列页 -->
+    <string name="series_source_package">来源包</string>
+    <string name="series_other_works">同包其他作品</string>
+    <string name="series_open_tree">进入包内文件树</string>
+
+    <!-- 阅读器 -->
+    <string name="reader_page">第 %1$d / %2$d 页</string>
+    <string name="reader_solid_hint">固实压缩包，正在重新定位（约 3–8 秒）</string>
+    <string name="reader_stream_hint">按需解码：仅加载当前页与后 2 页</string>
+
+    <!-- 包内文件树 -->
+    <string name="tree_title">包内文件</string>
+    <string name="tree_switch_to_series">切到作品视图</string>
+    <string name="tree_folder">文件夹</string>
+    <string name="tree_pages">%1$d 页</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_virtual_series">虚拟系列自动拆分</string>
+    <string name="settings_virtual_series_desc">关闭则多作品包按单卷处理</string>
+    <string name="settings_enter_archive">点压缩包进入包内文件树</string>
+    <string name="settings_enter_archive_desc">关闭则直接按作品/单卷开读（U3 开关，默认开）</string>
+    <string name="settings_split_threshold">拆分置信度阈值</string>
+    <string name="settings_lazy_import">按需导入（单目录授权）</string>
+    <string name="settings_lazy_import_desc">开：首扫只读目录，点开某包才导入（书架秒开）；关：首扫全量导入，一次到位但很慢</string>
+    <string name="settings_refresh">墨水屏全刷</string>
+    <string name="settings_flash">无厂商接口时黑白闪屏</string>
+    <string name="settings_flash_desc">部分设备没有公开全刷接口，用一帧纯黑强制整屏重画（观感较强，默认关）</string>
+    <string name="settings_password">压缩包密码</string>
+    <string name="settings_privacy">隐私：全部本地处理，默认不联网、不上传文件名</string>
+
+    <!-- 授权引导 -->
+    <string name="perm_title">需要访问你的漫画文件</string>
+    <string name="perm_desc">墨阅只在你的设备上读取本地文件，不上传、不联网。请选择授权方式：</string>
+    <string name="perm_all_files">允许访问所有文件（推荐）</string>
+    <string name="perm_saf">仅授权单个目录（更小权限）</string>
+    <string name="perm_continue">进入书架</string>
+
+    <!-- 错误页 -->
+    <string name="error_title">无法打开这个文件</string>
+    <string name="error_damaged">文件可能已损坏，无法读取目录结构。</string>
+    <string name="error_encrypted">这是加密压缩包，墨阅暂不支持输入密码。</string>
+    <string name="error_solid">固实压缩包跳页很慢，建议改用 CBZ/ZIP。</string>
+    <string name="error_multivolume">这是分卷压缩包</string>
+    <string name="error_input_password">输入密码</string>
+    <string name="password_hint">压缩包密码</string>
+    <string name="error_retry">重试</string>
+    <string name="error_back">返回</string>
+    <string name="error_skip">跳过此文件</string>
+
+    <!-- 通用 -->
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+</resources>

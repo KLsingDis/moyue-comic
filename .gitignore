@@ -1,0 +1,24 @@
+*.iml
+.gradle/
+local.properties
+/local.properties
+/.idea/
+.DS_Store
+build/
+/build
+captures/
+/captures
+.externalNativeBuild
+.cxx/
+
+# 签名密钥与口令 —— 绝不入库
+*.keystore
+*.jks
+keystore.properties
+app/keystore/
+app/release/
+
+# 构建产物与日志
+*.apk
+*.aab
+*.log

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 墨水屏配色：纯黑白灰，无渐变无半透明 -->
+    <color name="paper">#FFFFFFFF</color>
+    <color name="ink">#FF101010</color>
+    <color name="ink_secondary">#FF555555</color>
+    <color name="line">#FFDDDDDD</color>
+    <color name="chip">#FFEEEEEE</color>
+    <color name="bar">#FF202020</color>
+</resources>

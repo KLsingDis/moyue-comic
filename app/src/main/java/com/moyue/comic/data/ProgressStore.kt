@@ -1,0 +1,75 @@
+package com.moyue.comic.data
+
+import android.content.Context
+import com.moyue.comic.model.WorkProgress
+import org.json.JSONObject
+
+/**
+ * 统一进度存储。
+ *
+ * 唯一存储 = 一张 (sourcePackageId, key) -> {p, t, u} 表：
+ *  - 作品级：key = seriesId，p = 当前页序号（1-based），t = 总页数
+ *  - 条目级：key = "e:" + entryPath，标记该条目已读（p=t=1）
+ *
+ * 作品视图与包内文件树视图共用同一张表，因此两条入口读写不会产生第二份进度。
+ */
+object ProgressStore {
+    private const val NAME = "moyue_progress"
+    private const val KEY_JSON = "progress_json"
+
+    private var cache: JSONObject? = null
+    private var loaded = false
+
+    @Synchronized
+    private fun data(c: Context): JSONObject {
+        if (!loaded) {
+            val raw = c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString(KEY_JSON, null)
+            cache = try {
+                if (raw.isNullOrEmpty()) JSONObject() else JSONObject(raw)
+            } catch (e: Exception) {
+                JSONObject()
+            }
+            loaded = true
+        }
+        return cache ?: JSONObject()
+    }
+
+    @Synchronized
+    private fun persist(c: Context) {
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_JSON, data(c).toString()).apply()
+    }
+
+    private fun workKey(pkg: String, seriesId: String) = "w:$pkg:$seriesId"
+    private fun entryKey(pkg: String, entryPath: String) = "e:$pkg:$entryPath"
+
+    fun getWork(c: Context, pkg: String, seriesId: String): WorkProgress? {
+        val o = data(c).optJSONObject(workKey(pkg, seriesId)) ?: return null
+        return WorkProgress(
+            pageIndex = o.optInt("p", 0),
+            totalPages = o.optInt("t", 0),
+            updatedAt = o.optLong("u", 0L)
+        )
+    }
+
+    fun setWork(c: Context, pkg: String, seriesId: String, pageIndex: Int, total: Int) {
+        val o = JSONObject()
+        o.put("p", pageIndex)
+        o.put("t", total)
+        o.put("u", System.currentTimeMillis())
+        data(c).put(workKey(pkg, seriesId), o)
+        persist(c)
+    }
+
+    fun markEntryRead(c: Context, pkg: String, entryPath: String) {
+        val o = JSONObject()
+        o.put("p", 1)
+        o.put("t", 1)
+        o.put("u", System.currentTimeMillis())
+        data(c).put(entryKey(pkg, entryPath), o)
+        persist(c)
+    }
+
+    fun isEntryRead(c: Context, pkg: String, entryPath: String): Boolean =
+        data(c).has(entryKey(pkg, entryPath))
+}

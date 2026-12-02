@@ -1,0 +1,205 @@
+package com.moyue.comic.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.AttributeSet
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.min
+
+val PAPER: Int = Color.WHITE
+val INK: Int = Color.parseColor("#101010")
+val INK2: Int = Color.parseColor("#555555")
+val LINE: Int = Color.parseColor("#DDDDDD")
+val CHIP: Int = Color.parseColor("#EEEEEE")
+
+fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+fun Context.mkText(
+    s: CharSequence,
+    size: Float = 14f,
+    bold: Boolean = false,
+    color: Int = INK
+): TextView {
+    val t = TextView(this)
+    t.text = s
+    t.textSize = size
+    t.setTextColor(color)
+    if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+    t.includeFontPadding = false
+    return t
+}
+
+fun Context.mkButton(label: String, filled: Boolean = true, onClick: () -> Unit): Button {
+    val b = Button(this)
+    b.text = label
+    b.textSize = 15f
+    b.isAllCaps = false
+    b.stateListAnimator = null
+    if (filled) {
+        b.setTextColor(Color.WHITE)
+        b.setBackgroundColor(INK)
+    } else {
+        b.setTextColor(INK)
+        b.setBackgroundColor(CHIP)
+    }
+    b.setOnClickListener { onClick() }
+    return b
+}
+
+fun Context.mkLine(): View {
+    val v = View(this)
+    v.setBackgroundColor(LINE)
+    v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+    return v
+}
+
+fun Context.mkSpace(h: Int): View {
+    val v = View(this)
+    v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(h))
+    return v
+}
+
+/** 封面视图：真实缩略图（无图时回落到黑白占位） + 底部叠加进度条（U2） + 同包角标（U1） */
+class CoverView @JvmOverloads constructor(
+    ctx: Context,
+    attrs: AttributeSet? = null
+) : View(ctx, attrs) {
+
+    var title: String = ""
+        set(v) { field = v; invalidate() }
+
+    var badge: String = ""
+        set(v) { field = v; invalidate() }
+
+    /** <0 表示无进度（不画进度条） */
+    var ratio: Float = -1f
+        set(v) { field = v; invalidate() }
+
+    /** 包内首页缩略图；为 null 时绘制占位封面 */
+    var cover: android.graphics.Bitmap? = null
+        set(v) { field = v; invalidate() }
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = INK
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = INK
+        style = Paint.Style.FILL
+    }
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = INK
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val tinyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 22f
+        typeface = Typeface.DEFAULT
+    }
+    private val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#DDDDDD")
+        style = Paint.Style.FILL
+    }
+    private val barFgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = INK
+        style = Paint.Style.FILL
+    }
+
+    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val srcRect = android.graphics.Rect()
+    private val dstRect = android.graphics.RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        val bmp = cover
+        if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+            // center-crop 填满封面框，保持比例不拉伸（墨水屏上比留白更易辨识）
+            val scale = maxOf(w / bmp.width, h / bmp.height)
+            val sw = (w / scale).toInt().coerceIn(1, bmp.width)
+            val sh = (h / scale).toInt().coerceIn(1, bmp.height)
+            val sx = (bmp.width - sw) / 2
+            val sy = (bmp.height - sh) / 2
+            srcRect.set(sx, sy, sx + sw, sy + sh)
+            dstRect.set(0f, 0f, w, h)
+            canvas.drawBitmap(bmp, srcRect, dstRect, bmpPaint)
+        } else {
+            drawPlaceholder(canvas, w, h)
+        }
+
+        canvas.drawRect(1f, 1f, w - 1f, h - 1f, framePaint)
+
+        // 同包角标（有实拍封面时加深底色，保证可读）
+        if (badge.isNotEmpty()) {
+            val padX = w * 0.06f
+            val tw = tinyPaint.measureText(badge) + padX * 2
+            val th = tinyPaint.textSize + padX * 1.2f
+            canvas.drawRect(w - tw - 3f, 3f, w - 3f, th + 3f, fillPaint)
+            canvas.drawText(badge, w - tw - 3f + padX, th * 0.78f + 3f, tinyPaint)
+        }
+
+        // 底部叠加进度条（贴在封面底部，非下方独立条）
+        if (ratio >= 0f) {
+            val bh = (h * 0.045f).coerceAtLeast(3f)
+            val top = h - bh
+            canvas.drawRect(0f, top, w, h, barBgPaint)
+            canvas.drawRect(0f, top, w * ratio.coerceIn(0f, 1f), h, barFgPaint)
+        }
+    }
+
+    /** 无实拍封面时的黑白占位：装订线 + 标题排版 */
+    private fun drawPlaceholder(canvas: Canvas, w: Float, h: Float) {
+        val spineX = w * 0.16f
+        canvas.drawRect(spineX - 1f, 2f, spineX + 1f, h - 2f, fillPaint)
+
+        val pad = w * 0.08f
+        textPaint.textSize = min(w * 0.16f, h * 0.18f)
+        drawWrapped(canvas, title, pad + spineX * 0.4f, pad, w - pad * 2f - spineX * 0.4f)
+    }
+
+    private fun drawWrapped(canvas: Canvas, text: String, x: Float, y: Float, maxW: Float) {
+        if (text.isBlank()) return
+        val layout = StaticLayout.Builder
+            .obtain(text, 0, text.length, textPaint, maxW.toInt().coerceAtLeast(1))
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setMaxLines(3)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .setIncludePad(false)
+            .build()
+        canvas.save()
+        canvas.translate(x, y)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+}
+
+/** 便捷：一行「标题 + 右侧按钮」的头栏 */
+fun Context.mkHeader(title: String): LinearLayout {
+    val ll = LinearLayout(this)
+    ll.orientation = LinearLayout.HORIZONTAL
+    ll.gravity = Gravity.CENTER_VERTICAL
+    ll.setPadding(dp(16), dp(12), dp(16), dp(10))
+    ll.addView(mkText(title, 19f, true, INK), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    return ll
+}

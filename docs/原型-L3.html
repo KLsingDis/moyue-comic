@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨阅漫画 · 交互原型 L3（全流程）</title>
+<style>
+  :root{--paper:#f4f4f0;--ink:#101010;--ink2:#4a4a4a;--ink3:#8a8a86;--line:#c9c9c4;--fill:#e6e6e2;--fill2:#dcdcd7;--dw:400px;--dh:533px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#dedad2;color:var(--ink);font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .toolbar{position:sticky;top:0;z-index:20;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;background:#fff;border-bottom:1px solid #ccc}
+  .toolbar b{font-size:13px}.toolbar .sp{flex:1}.toolbar label{font-size:12px;color:#666}
+  select{padding:5px 8px;border:1px solid #ccc;border-radius:6px;background:#fff;font-size:13px;color:var(--ink)}
+  .stage{display:flex;justify-content:center;padding:28px 16px 24px}
+  .device{position:relative;width:calc(var(--dw) + 26px);height:calc(var(--dh) + 26px);background:#1b1b1b;border-radius:16px;padding:13px;box-shadow:0 10px 30px rgba(0,0,0,.28)}
+  .screen{position:relative;width:var(--dw);height:var(--dh);background:var(--paper);border-radius:3px;overflow:hidden}
+  .sidebtn{position:absolute;right:-9px;width:9px;height:52px;background:#2e2e2e;border-radius:0 4px 4px 0;cursor:pointer}
+  .sidebtn.prev{top:70px}.sidebtn.next{top:126px}
+  .flash{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+  .screen-body{position:absolute;inset:0;display:none;flex-direction:column;overflow:hidden}
+  .screen-body.on{display:flex}
+  .topbar{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);flex:none}
+  .topbar h1{margin:0;font-size:17px}.topbar .sub{font-size:11px;color:var(--ink3)}
+  .grow{flex:1}
+  .ib{width:31px;height:31px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);background:#fff;border-radius:3px;cursor:pointer;font-size:13px;color:var(--ink2);flex:none}
+  .ib:active{background:var(--fill)}
+  .content{flex:1;overflow:auto;padding:12px 14px}
+  .tabbar{display:flex;border-top:1px solid var(--line);flex:none}
+  .tabbar button{flex:1;border:0;background:none;padding:9px 0 11px;font-size:12px;color:var(--ink3);cursor:pointer;letter-spacing:.5px}
+  .tabbar button.on{color:var(--ink);font-weight:600;box-shadow:inset 0 2px 0 var(--ink)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border:1px solid var(--line);background:#fff;border-radius:3px;font-size:13px;cursor:pointer;color:var(--ink)}
+  .btn.primary{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:500}
+  .btn.sm{min-height:28px;padding:0 9px;font-size:12px}.btn.ghost{border-color:transparent;background:transparent;color:var(--ink2)}
+  .btn:active{opacity:.78}
+  .row{display:flex;align-items:center;gap:10px}
+  .lib-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
+  .book{cursor:pointer}
+  .book .cover{aspect-ratio:3/4;border:1px solid var(--line);background:#fff;overflow:hidden;position:relative}
+  .book .cover svg{width:100%;height:100%;display:block}
+  /* U2：进度条叠在封面图底部 */
+  .book .cover .coverprog{position:absolute;left:0;right:0;bottom:0;height:26px;background:linear-gradient(to top,rgba(16,16,16,.92) 0%,rgba(16,16,16,.80) 70%,rgba(16,16,16,0) 100%);display:flex;flex-direction:column;justify-content:flex-end;padding:0 5px 3px}
+  .book .cover .coverprog .cptxt{color:#fff;font-size:9px;line-height:1;margin-bottom:3px;font-weight:600;letter-spacing:.3px}
+  .book .cover .coverprog .bar{height:3px;background:rgba(255,255,255,.35);flex:none;border-radius:2px;overflow:hidden}
+  .book .cover .coverprog .bar i{display:block;height:100%;background:#fff}
+  .book .cover .samepkg{position:absolute;left:0;top:0;background:var(--ink);color:#fff;font-size:9px;padding:2px 5px;letter-spacing:.3px}
+  .book .name{font-size:12px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* 列表视图的进度条仍独立在封面下方 */
+  .book.listcard{display:flex;gap:9px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+  .book.listcard .cover{width:52px;aspect-ratio:3/4;flex:none}
+  .book.listcard .meta{flex:1;min-width:0}
+  .book.listcard .meta .name{margin-top:0}
+  .book.listcard .prog{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--ink3)}
+  .bar{height:3px;background:var(--fill2);flex:1;border-radius:2px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--ink)}
+  .tag{display:inline-block;font-size:10px;padding:1px 6px;border:1px solid var(--line);color:var(--ink2)}
+  .tag.solid{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .crumb{font-size:11px;color:var(--ink3);margin-bottom:8px;line-height:1.4;word-break:break-all}
+  .frow{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer}
+  .frow .fi{width:25px;height:25px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);font-size:12px;color:var(--ink2);flex:none}
+  .frow .fn{flex:1;min-width:0}
+  .frow .fn b{display:block;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .frow .fn span{font-size:10px;color:var(--ink3)}
+  .r-stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .pages{display:flex;align-items:center;justify-content:center;width:100%;height:100%;gap:2px}
+  .pages svg{display:block;background:#fff}
+  .pages.single svg{max-width:100%;max-height:100%}
+  .pages.dual svg{max-height:100%;width:49.5%;object-fit:contain}
+  .pages.crop svg{transform:scale(1.07)}
+  .zone{position:absolute;top:0;bottom:0;border-right:1px dashed #a8a8a2;pointer-events:none}
+  .zone span{position:absolute;bottom:5px;left:7px;font-size:9px;color:var(--ink3)}
+  .overlay{position:absolute;left:0;right:0;background:var(--paper);display:none}
+  .overlay.on{display:block}
+  .overlay.top{top:0;border-bottom:1px solid var(--line);padding:7px 12px}
+  .overlay.bottom{bottom:0;border-top:1px solid var(--line);padding:9px 12px 11px}
+  .ov-t{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink2)}
+  .range{flex:1;-webkit-appearance:none;height:3px;background:var(--fill2)}
+  .range::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:var(--ink);border:0}
+  .chip{font-size:11px;padding:3px 7px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink2)}
+  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .hero{display:flex;gap:12px;margin-bottom:8px}
+  .hero .cv{width:84px;flex:none;border:1px solid var(--line);background:#fff;aspect-ratio:3/4;overflow:hidden}
+  .hero .cv svg{width:100%;height:100%}
+  .hero h2{margin:0 0 3px;font-size:16px}
+  .hero p{margin:0;font-size:11px;color:var(--ink3);line-height:1.7}
+  .pkgbox{border:1px solid var(--line);background:#fff;padding:8px 10px;margin:10px 0 12px}
+  .pkgbox .pkghd{font-size:10px;color:var(--ink2);border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px;line-height:1.6}
+  .pkgbox .pkghd b{color:var(--ink)}
+  .pkgbox .pkgrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);cursor:pointer}
+  .pkgbox .pkgrow:last-child{border-bottom:0}
+  .pkgbox .pkgrow .pn{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pkgbox .pkgrow .pp{font-size:10px;color:var(--ink3);flex:none}
+  .pkgbox .pkgrow .ptag{font-size:9px;padding:1px 5px;border:1px solid var(--line);color:var(--ink2);flex:none}
+  .pkgbox .pkgrow.cur .ptag{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .volc{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+  .volc .vt{font-size:13px}.volc .vs{font-size:10px;color:var(--ink3)}
+  .setgrp{margin-bottom:16px}
+  .setgrp h3{font-size:11px;color:var(--ink3);font-weight:500;margin:0 0 4px;letter-spacing:1px}
+  .setrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .setrow .sl b{display:block;font-size:13px;font-weight:500}
+  .setrow .sl span{display:block;font-size:10px;color:var(--ink3);margin-top:1px}
+  .sw{width:38px;height:21px;border-radius:11px;border:1px solid var(--line);background:var(--fill);position:relative;cursor:pointer;flex:none}
+  .sw i{position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--ink3)}
+  .sw.on{background:var(--ink);border-color:var(--ink)}
+  .sw.on i{left:19px;background:#fff}
+  .state{display:none;padding:48px 22px;text-align:center}
+  .state.on{display:block}
+  .state .sym{font-size:34px;line-height:1;margin-bottom:12px;color:var(--ink3)}
+  .state h4{margin:0 0 6px;font-size:15px}
+  .state p{margin:0 0 16px;font-size:12px;color:var(--ink3);line-height:1.7}
+  .scan{padding:44px 22px;text-align:center;display:none}
+  .scan.on{display:block}
+  .scan .pw{height:4px;background:var(--fill2);margin:18px 0 8px}
+  .scan .pw i{display:block;height:100%;width:42%;background:var(--ink)}
+  .toast{position:fixed;left:50%;bottom:44px;transform:translate(-50%,8px);background:var(--ink);color:#fff;padding:9px 15px;font-size:12px;opacity:0;pointer-events:none;transition:.12s;z-index:40;max-width:80%;text-align:center}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+  .legend{max-width:720px;margin:0 auto;padding:0 16px 44px;font-size:12px;color:#4a4a4a;line-height:1.9}
+  .legend b{color:#101010}
+  .legend .new{display:inline-block;background:#101010;color:#fff;font-size:10px;padding:0 5px;margin-right:4px}
+  /* ===== L3 新增：评审流程走查导航条 ===== */
+  .reviewbar{max-width:720px;margin:12px auto 0;padding:10px 14px;background:#2b2b2b;border-radius:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .reviewbar .rt{color:#f4f4f0;font-size:12px;font-weight:600;margin-right:4px;letter-spacing:.5px}
+  .reviewbar button{border:1px solid #555;background:#3a3a3a;color:#dcdcd7;font-size:11px;padding:5px 9px;border-radius:4px;cursor:pointer}
+  .reviewbar button:hover{background:#505050;color:#fff}
+  .reviewbar button.cur{background:#f4f4f0;color:#101010;border-color:#f4f4f0;font-weight:600}
+  .reviewbar .rsep{color:#666;font-size:11px}
+  /* ===== L3 新增：授权引导页 ===== */
+  .perm-hero{text-align:center;padding:26px 18px 8px}
+  .perm-hero .pmark{width:56px;height:56px;margin:0 auto 14px;border:2px solid var(--ink);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px}
+  .perm-hero h2{margin:0 0 6px;font-size:18px}
+  .perm-hero p{margin:0;font-size:12px;color:var(--ink3);line-height:1.7}
+  .perm-list{padding:8px 16px}
+  .perm-opt{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--line);background:#fff;margin-bottom:10px;cursor:pointer}
+  .perm-opt.sel{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--ink)}
+  .perm-opt .radio{width:16px;height:16px;border:1px solid var(--ink2);border-radius:50%;flex:none;margin-top:2px;display:flex;align-items:center;justify-content:center}
+  .perm-opt.sel .radio:after{content:'';width:8px;height:8px;background:var(--ink);border-radius:50%}
+  .perm-opt .ot b{display:block;font-size:13px;font-weight:600}
+  .perm-opt .ot span{display:block;font-size:10px;color:var(--ink3);line-height:1.6;margin-top:2px}
+  .perm-opt .reco{font-size:9px;background:var(--ink);color:#fff;padding:1px 5px;margin-left:6px}
+  .perm-foot{padding:4px 16px 16px}
+  .perm-note{font-size:10px;color:var(--ink3);line-height:1.7;text-align:center;margin-top:10px}
+  /* ===== L3 新增：错误页 ===== */
+  .errwrap{padding:30px 20px;text-align:center}
+  .errwrap .esym{width:62px;height:62px;margin:0 auto 16px;border:2px solid var(--ink2);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:30px;color:var(--ink2)}
+  .errwrap h3{margin:0 0 8px;font-size:16px}
+  .errwrap .ecode{font-size:10px;color:var(--ink3);letter-spacing:1px;margin-bottom:12px}
+  .errwrap p{margin:0 0 8px;font-size:12px;color:var(--ink2);line-height:1.7}
+  .errwrap .edetail{font-size:11px;color:var(--ink3);background:var(--fill);border:1px solid var(--line);padding:10px;text-align:left;line-height:1.7;margin:14px 0}
+  .errwrap .erow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+  .errswitch{display:flex;gap:6px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}
+  .errswitch .chip{font-size:11px}
+  /* 侧键与流程条在评审时的说明 */
+  .reviewhint{max-width:720px;margin:0 auto;padding:0 16px 6px;font-size:11px;color:#666;line-height:1.7}
+  /* ===== U3 新增：包内文件树浏览 ===== */
+  .treebar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);flex:none}
+  .treebar .ibc{width:26px;height:26px;border:1px solid var(--line);background:#fff;border-radius:3px;cursor:pointer;font-size:12px;color:var(--ink2);display:flex;align-items:center;justify-content:center;flex:none}
+  .treecrum{font-size:11px;color:var(--ink3);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .treeinfo{font-size:10px;color:var(--ink3);padding:7px 14px;background:var(--fill);line-height:1.6}
+  .treeinfo b{color:var(--ink2)}
+  .trow{display:flex;align-items:center;gap:9px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+  .trow .ti{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);font-size:12px;color:var(--ink2);flex:none}
+  .trow .tn{flex:1;min-width:0}
+  .trow .tn b{display:block;font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .trow .tn span{display:block;font-size:10px;color:var(--ink3);margin-top:1px}
+  .trow .tread{font-size:9px;color:var(--ink2);border:1px solid var(--line);padding:1px 5px;flex:none;white-space:nowrap}
+  .trow .tread.done{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .switchview{margin-top:12px;width:100%}
+  .treeempty{padding:44px 20px;text-align:center;color:var(--ink3);font-size:12px;line-height:1.8}
+  .treeempty .te{font-size:32px;color:var(--ink3);margin-bottom:10px}
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <b>墨阅漫画 · v2 原型</b>
+  <span class="sp"></span>
+  <label>设备</label>
+  <select id="dev" onchange="setDevice(this.value)">
+    <option value="6">6" 1072×1448</option>
+    <option value="7.8" selected>7.8" 1404×1872</option>
+    <option value="10.3">10.3" 1404×1872</option>
+    <option value="13.3">13.3" 2200×1650</option>
+  </select>
+  <label>刷新模式</label>
+  <select id="refresh" onchange="setRefresh(this.value)">
+    <option value="fast">快速（局部）</option>
+    <option value="a2">A2（草图级）</option>
+    <option value="quality">普通（画质）</option>
+  </select>
+  <label>库状态</label>
+  <select id="libstate" onchange="setLibState(this.value)">
+    <option value="normal">正常</option>
+    <option value="loading">扫描中</option>
+    <option value="empty">空库</option>
+    <option value="forbidden">无存储权限</option>
+    <option value="error">存储异常</option>
+  </select>
+  <label>视图</label>
+  <select id="view" onchange="setView(this.value)">
+    <option value="grid">网格</option>
+    <option value="list">列表</option>
+  </select>
+</div>
+
+<div class="reviewbar">
+  <span class="rt">流程走查</span>
+  <button onclick="go('perm')" data-flow="perm">① 授权引导</button>
+  <button onclick="go('library')" class="cur" data-flow="library">② 书库</button>
+  <button onclick="go('browse')" data-flow="browse">③ 浏览</button>
+  <button onclick="flowSeries()" data-flow="series">④ 系列页</button>
+  <button onclick="flowTree()" data-flow="tree">⑤ 包内文件树</button>
+  <button onclick="flowReader()" data-flow="reader">⑥ 阅读器</button>
+  <button onclick="go('settings')" data-flow="settings">⑦ 设置</button>
+  <span class="rsep">|</span>
+  <button onclick="flowErr('damaged')">⑧ 损坏</button>
+  <button onclick="flowErr('encrypted')">⑨ 加密</button>
+  <button onclick="flowErr('solid')">⑩ 固实</button>
+</div>
+<div class="reviewhint">↑ 评审用：点击任一步直达对应页面，所有页面均含 正常/空/加载/错误/无权限 状态（书库顶部可切状态）。带 ⑦⑧⑨ 的错误分支在真实产品中由点击异常文件触发。</div>
+
+<div class="stage">
+  <div class="device" id="device">
+    <div class="sidebtn prev" onclick="flip(-1)" title="上一页（实体键）"></div>
+    <div class="sidebtn next" onclick="flip(1)" title="下一页（实体键）"></div>
+    <div class="screen">
+      <div class="flash" id="flash"></div>
+
+      <!-- 授权引导页（v1 页面清单第 6 项） -->
+      <div class="screen-body" data-screen="perm">
+        <div class="perm-hero">
+          <div class="pmark">▤</div>
+          <h2>让墨阅读到你的漫画</h2>
+          <p>漫画都在设备本地，墨阅不联网、不上传。<br>选一种方式授权漫画目录即可开始。</p>
+        </div>
+        <div class="perm-list">
+          <div class="perm-opt sel" id="po-all" onclick="pickPerm('all')">
+            <div class="radio"></div>
+            <div class="ot"><b>所有文件访问<span class="reco">推荐</span></b>
+              <span>一次授权，扫描全盘漫画目录。Android 11+ 需在系统设置开启「所有文件访问权限」。</span></div>
+          </div>
+          <div class="perm-opt" id="po-saf" onclick="pickPerm('saf')">
+            <div class="radio"></div>
+            <div class="ot"><b>仅授权单个文件夹</b>
+              <span>合规备选：用系统文件选择器（SAF）只开放漫画根目录，范围更小。</span></div>
+          </div>
+        </div>
+        <div class="perm-foot">
+          <button class="btn primary" style="width:100%" onclick="finishPerm()">继续</button>
+          <div class="perm-note">全部在本机完成 · 无账号 · 无网络权限 · 文件名与封面不上传</div>
+        </div>
+      </div>
+
+      <!-- 错误页（v1 页面清单第 7 项） -->
+      <div class="screen-body" data-screen="errpage">
+        <div class="topbar">
+          <button class="ib" onclick="go('library')">‹</button>
+          <h1>无法打开</h1><span class="grow"></span>
+          <span class="sub" id="err-code-top">E-ZIP-CENTRAL</span>
+        </div>
+        <div class="errswitch">
+          <span class="chip on" id="ec-damaged" onclick="flowErr('damaged')">损坏文件</span>
+          <span class="chip" id="ec-encrypted" onclick="flowErr('encrypted')">加密包</span>
+          <span class="chip" id="ec-solid" onclick="flowErr('solid')">固实跳页</span>
+        </div>
+        <div class="errwrap">
+          <div class="esym" id="err-sym">!</div>
+          <h3 id="err-title">文件损坏</h3>
+          <div class="ecode" id="err-code">E-ZIP-CENTRAL · 第 3 项</div>
+          <p id="err-msg">ZIP 中央目录缺失，无法读取页索引。</p>
+          <div class="edetail" id="err-detail">文件：作者全集_2005-2015.cbz（620 MB）<br>已索引的其余 8 个系列不受影响，可正常阅读。</div>
+          <div class="erow">
+            <button class="btn sm" onclick="toast('重新尝试读取该文件')">重试</button>
+            <button class="btn sm" onclick="go('library')">返回书库</button>
+            <button class="btn sm ghost" onclick="toast('已标记该文件，扫描时跳过')">跳过此文件</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 包内文件树页（U3：KOReader 式逐文件浏览） -->
+      <div class="screen-body" data-screen="tree">
+        <div class="topbar">
+          <h1>包内文件</h1><span class="grow"></span>
+          <span class="sub" id="tree-count">3 项</span>
+        </div>
+        <div class="treebar">
+          <div class="ibc" onclick="treeUp()" title="返回上层">‹</div>
+          <div class="treecrum" id="tree-crumb">作者全集_2005-2015.cbz /</div>
+        </div>
+        <div class="content" id="tree-content"></div>
+      </div>
+
+      <!-- 书库 -->
+      <div class="screen-body on" data-screen="library">
+        <div class="topbar">
+          <div><h1>书库</h1><div class="sub" id="lib-count">9 个系列 · 本地 3,240 页</div></div>
+          <span class="grow"></span>
+          <button class="ib" onclick="toast('搜索：按系列名/拼音首字母/文件名')">⌕</button>
+          <button class="ib" onclick="startScan()">⟳</button>
+        </div>
+        <div class="content">
+          <div class="row" style="margin-bottom:10px">
+            <span class="tag solid">全部</span><span class="tag">最近在读</span><span class="tag">未读</span><span class="tag">已读完</span>
+            <span class="grow"></span>
+            <span class="tag" onclick="setView(S.view==='grid'?'list':'grid')">▦</span>
+          </div>
+          <div id="lib-grid" class="lib-grid"></div>
+          <div class="scan" id="lib-scan">
+            <div style="font-size:13px">正在扫描存储…</div>
+            <div class="pw"><i></i></div>
+            <div style="font-size:11px;color:var(--ink3)">已发现 7 / 12 项 · 剩余约 18 秒<br>大包不预解压，仅读取中央目录路径；<br>多作品包识别只读路径字符串 ≤50 ms</div>
+            <div class="row" style="justify-content:center;margin-top:14px">
+              <button class="btn sm" onclick="setLibState('empty')">中止扫描</button>
+            </div>
+          </div>
+          <div class="state" data-state="empty">
+            <div class="sym">▤</div>
+            <h4>书库还是空的</h4>
+            <p>指定一个漫画根目录，或从电脑拷贝后扫描。<br>支持 .cbz .cbr .pdf 与多层图片文件夹。</p>
+            <button class="btn primary sm" onclick="startScan()">选择目录并扫描</button>
+          </div>
+          <div class="state" data-state="forbidden">
+            <div class="sym">⊘</div>
+            <h4>没有存储访问权限</h4>
+            <p>Android 11 以上需授予「所有文件访问」才能读取漫画目录。<br>也可以只授权单个漫画文件夹。</p>
+            <button class="btn primary sm" onclick="toast('跳转系统设置：所有文件访问权限')">去授权</button>
+          </div>
+          <div class="state" data-state="error">
+            <div class="sym">!</div>
+            <h4>存储读取异常</h4>
+            <p>外置 SD 卡已移除，或目录被其他应用占用。<br>已索引的 9 个系列仍可正常阅读。</p>
+            <button class="btn sm" onclick="startScan()">重新扫描</button>
+          </div>
+        </div>
+        <div class="tabbar">
+          <button class="on" data-tab="library" onclick="go('library')">书库</button>
+          <button data-tab="browse" onclick="go('browse')">浏览</button>
+          <button data-tab="settings" onclick="go('settings')">设置</button>
+        </div>
+      </div>
+
+      <!-- 文件夹浏览 -->
+      <div class="screen-body" data-screen="browse">
+        <div class="topbar">
+          <h1>浏览</h1>
+          <span class="grow"></span>
+          <button class="ib" onclick="toast('只显示含图片或压缩包的目录')">⚙</button>
+        </div>
+        <div class="content">
+          <div class="crumb" id="crumb">/存储/漫画</div>
+          <div id="folder-list"></div>
+          <p style="font-size:11px;color:var(--ink3);margin-top:14px;line-height:1.7">
+            规则：一个文件夹 = 一个系列，子文件夹 = 卷。<br>
+            目录里没有图片也没有压缩包时，直接隐藏，不显示空文件夹。
+          </p>
+          <div style="margin-top:14px">
+            <button class="btn primary sm" onclick="toast('已将当前目录作为一个系列加入书库')">整目录加入书库</button>
+          </div>
+        </div>
+        <div class="tabbar">
+          <button data-tab="library" onclick="go('library')">书库</button>
+          <button class="on" data-tab="browse" onclick="go('browse')">浏览</button>
+          <button data-tab="settings" onclick="go('settings')">设置</button>
+        </div>
+      </div>
+
+      <!-- 系列页 -->
+      <div class="screen-body" data-screen="series">
+        <div class="topbar">
+          <button class="ib" onclick="go('library')">‹</button>
+          <div><h1 id="ser-name">链锯人</h1><div class="sub" id="ser-sub">3 卷 · 512 页 · 已读 35%</div></div>
+          <span class="grow"></span>
+          <button class="ib" onclick="toast('系列操作：重命名 / 重新扫描 / 标记已读')">⋯</button>
+        </div>
+        <div class="content">
+          <div class="hero">
+            <div class="cv" id="ser-cover"></div>
+            <div style="min-width:0">
+              <h2 id="ser-name2">链锯人</h2>
+              <p id="ser-meta">本地 CBZ × 2 · 文件夹 × 1<br>最近阅读 2026-11-20 22:14<br>下一卷 第02卷 第 12 页</p>
+              <div class="row" style="margin-top:8px">
+                <button class="btn primary sm" onclick="openReader(0)">继续阅读</button>
+                <button class="btn sm" onclick="openReader(0,0)">从头读</button>
+              </div>
+            </div>
+          </div>
+          <div id="pkg-zone"></div>
+          <div id="vol-list"></div>
+        </div>
+      </div>
+
+      <!-- 阅读器 -->
+      <div class="screen-body" data-screen="reader">
+        <div class="r-stage" id="r-stage" onclick="tapStage(event)">
+          <div class="pages single" id="pages"></div>
+          <div class="zone" id="z1" style="left:33.33%"><span>上一页</span></div>
+          <div class="zone" id="z2" style="left:66.66%"><span>下一页</span></div>
+          <div class="overlay top on" id="ov-top">
+            <div class="ov-t">
+              <button class="ib" style="width:26px;height:26px" onclick="go('series')">‹</button>
+              <span id="ov-title" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px">链锯人 · 第01卷</span>
+              <span id="ov-page" style="font-size:11px">1 / 24</span>
+            </div>
+          </div>
+          <div class="overlay bottom on" id="ov-bot">
+            <div class="ov-t" style="margin-bottom:8px">
+              <input class="range" type="range" min="1" max="24" value="1" id="rng" oninput="seek(this.value)">
+            </div>
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              <span class="chip" onclick="toast('目录：按文件名生成 第N话，PDF 读大纲')">目录</span>
+              <span class="chip" id="c-dual" onclick="toggleDual()">双页</span>
+              <span class="chip" id="c-crop" onclick="toggleCrop()">裁白边</span>
+              <span class="chip" id="c-zone" onclick="toggleZones()">热区</span>
+              <span class="chip" id="c-rtl" onclick="toggleDir()">右→左</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 设置 -->
+      <div class="screen-body" data-screen="settings">
+        <div class="topbar">
+          <h1>设置</h1><span class="grow"></span>
+          <span class="sub" id="ref-badge">刷新：快速（局部）</span>
+        </div>
+        <div class="content">
+          <div class="setgrp"><h3>阅读</h3>
+            <div class="setrow">
+              <div class="sl"><b>翻页方向</b><span>日漫右开 / 国漫左开</span></div>
+              <div class="seg" style="width:118px">
+                <button class="on" onclick="segDir(this,false)">左→右</button><button onclick="segDir(this,true)">右→左</button>
+              </div>
+            </div>
+            <div class="setrow"><div class="sl"><b>双页跨页</b><span>10.3 英寸及以上默认开启</span></div><div class="sw" id="s-dual" onclick="sw(this,'dual')"><i></i></div></div>
+            <div class="setrow"><div class="sl"><b>自动裁白边</b><span>扫描版 PDF 建议开启，阈值可调</span></div><div class="sw" id="s-crop" onclick="sw(this,'crop')"><i></i></div></div>
+            <div class="setrow"><div class="sl"><b>显示翻页热区</b><span>左/中/右三区，也可改为上下两区</span></div><div class="sw" id="s-zone" onclick="sw(this,'zones')"><i></i></div></div>
+            <div class="setrow"><div class="sl"><b>虚拟系列自动拆分</b><span>【v2·U1】多作品包按作品拆开记进度</span></div><div class="sw on" id="s-virtual" onclick="swVirtual(this)"><i></i></div></div>
+            <div class="setrow"><div class="sl"><b>点压缩包进入包内文件树</b><span>【U3 开关·默认开】关闭则直接按作品/单卷开读</span></div><div class="sw on" id="s-enter-archive" onclick="swEnterArchive(this)"><i></i></div></div>
+          </div>
+          <div class="setgrp"><h3>墨水屏</h3>
+            <div class="setrow"><div class="sl"><b>每 N 页全刷</b><span>清残影，默认 6 页</span></div>
+              <select onchange="setFullEvery(this.value)"><option>4</option><option selected>6</option><option>10</option><option value="0">关闭</option></select></div>
+            <div class="setrow"><div class="sl"><b>翻页刷新模式</b><span>快速省电 / A2 最快但灰阶降到 2 级</span></div>
+              <select onchange="setRefresh(this.value)"><option value="fast" selected>快速</option><option value="a2">A2</option><option value="quality">普通</option></select></div>
+            <div class="setrow"><div class="sl"><b>菜单局部刷新</b><span>呼出菜单不整屏刷新，少闪一次白</span></div><div class="sw on" onclick="sw(this)"><i></i></div></div>
+          </div>
+          <div class="setgrp"><h3>性能与缓存</h3>
+            <div class="setrow"><div class="sl"><b>页缓存上限</b><span>当前占用 186 MB</span></div>
+              <select><option>128 MB</option><option selected>256 MB</option><option>512 MB</option></select></div>
+            <div class="setrow"><div class="sl"><b>预取页数</b><span>翻页更快，但更吃内存</span></div>
+              <select><option>1</option><option selected>2</option><option>3</option></select></div>
+            <div class="setrow"><div class="sl"><b>封面与缩略图缓存</b><span>共 42 MB</span></div>
+              <button class="btn sm" onclick="toast('已清理 42 MB')">清理</button></div>
+          </div>
+          <p style="font-size:11px;color:var(--ink3);line-height:1.8">已适配 6"–13.3"、Android 8.0+ ；<br>BOOX / 掌阅 / 汉王 / 墨案的实体键与刷新控制已做过映射。</p>
+        </div>
+        <div class="tabbar">
+          <button data-tab="library" onclick="go('library')">书库</button>
+          <button data-tab="browse" onclick="go('browse')">浏览</button>
+          <button class="on" data-tab="settings" onclick="go('settings')">设置</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <b>评委须知（原型怎么用）：</b>顶部可切设备尺寸、刷新模式、书库状态、网格/列表；点击封面进系列页，点卷进阅读器；阅读器中间区呼出/隐藏菜单，左右区与机身侧键翻页；每翻 6 页模拟一次整屏全刷。<br>
+  <b><span class="new">v2·U1</span>大包多作品 → 虚拟系列：</b>书库中带「同包」黑标的三部作品来自同一个「作者全集.cbz」包。点进任一作品，系列页顶部出现<b>来源包区域</b>，列出同包其他作品及各自进度；点击切换，会跳到<b>该作品自己的上次进度</b>（进度隔离），不串。全程<b>不解压、不重打包</b>——扫描只读中央目录路径。到「设置 → 虚拟系列自动拆分」关掉开关，再回书库看：三张卡合并为一张「作者全集」，即 v1 的单卷行为（A/B 对比）。<br>
+  <b><span class="new">v2·U2</span>书架进度条：</b>网格视图进度条<b>叠在封面图底部</b>（读数在图上），列表视图仍在封面下方独立显示。切换顶部「视图」可对比。<br>
+  <b><span class="new">U3</span>进入 ZIP 逐文件打开（对齐 KOReader）：</b>在「浏览」页点开带 <b>▧ 进包内</b> 标签的「作者全集_2005-2015.cbz」→ 进入<b>包内文件树</b>：面包屑逐层进入、目录/图片分级显示、每行带已读角标，全程<b>不解压</b>。点图片逐文件开读；点「切到作品视图」跳回 U1 虚拟系列卡。<b>关键：两条入口共用同一张进度表</b>——从作品卡读到第 5 页，再从文件树点开同一话也是第 5 页（统一进度键 6.4-D），不会串。流程条第 ⑤ 步可直达文件树。<b>U3 可关闭</b>：到「设置 → 点压缩包进入包内文件树」关掉开关（默认开），再回「浏览」点压缩包——不再进文件树，而是按作品/单卷直接开读，可做 A/B 对比。<br>
+  <b><span class="new">L3</span>全流程补全：</b>新增两块页面——<b>授权引导页</b>（所有文件访问 / SAF 单目录，隐私说明）与<b>错误页</b>（损坏文件 / 加密包 / 固实跳页三种分支，各含原因码 + 重试/返回/跳过）。设备尺寸补到 13.3"。顶部深灰色「流程走查」条用于评审：① 授权 → ② 书库 → ③ 浏览 → ④ 系列 → ⑤ 包内文件树 → ⑥ 阅读器 → ⑦ 设置，以及 ⑧⑨⑩ 三种错误分支，点击直达。<br>
+  <b>刻意的取舍：</b>全站只有黑白与两级灰、无动画无渐变无阴影、翻页不做过渡——任何渐变与动画在墨水屏上都会变成残影和闪黑。进度条的渐变衬底为<b>静态遮罩</b>，只随翻页重绘一次，不逐帧动画。
+</div>
+
+<div class="toast" id="toast"></div>
+<script>
+const SERIES = [
+  { n: '链锯人', vols: 3, pages: 512, read: 180, fmt: 'CBZ' },
+  { n: '海贼王', vols: 8, pages: 2880, read: 0, fmt: '文件夹' },
+  { n: '进击的巨人', vols: 4, pages: 1200, read: 340, fmt: 'CBR' },
+  { n: '浪客行（扫描版）', vols: 3, pages: 900, read: 60, fmt: 'PDF' },
+  { n: '迷宫饭', vols: 2, pages: 420, read: 0, fmt: 'CBZ' },
+  { n: 'BLAME!', vols: 2, pages: 600, read: 120, fmt: 'CBR' }
+];
+// v2·U1：同一个「作者全集.cbz」拆出的三个虚拟系列，各自独立进度
+const PACKAGE = {
+  id: '作者全集_2005-2015.cbz',
+  works: [
+    { n:'短篇集·雨', fmt:'包内·目录', pages:210, read:126, lastPage:78, art:4, split:'p1' },
+    { n: '长篇·灯塔', fmt:'包内·目录', pages:980, read:245, lastPage:312, art:5, split:'p1' },
+    { n: '四格·日常', fmt:'包内·前缀', pages:360, read:0, lastPage:1, art:6, split:'p2' }
+  ]
+};
+const PkgAsOne = { n:'作者全集（单卷）', vols:1, pages:1550, read:371, fmt:'CBZ', merged:true };
+
+const S = { page: 1, total: 24, dual: false, crop: false, zones: false, rtl: false,
+            fullEvery: 6, flipCount: 0, refresh: 'fast', lib: 'normal', view: 'grid',
+            virtual: true, enterArchive: true, cur: '链锯人', vol: '第01卷', art: 0 };
+
+function art(seed, slice) {
+  const L = [
+    [[0, 0, 100, 55], [0, 55, 100, 55]],
+    [[0, 0, 52, 100], [52, 0, 48, 45], [52, 45, 48, 55]],
+    [[0, 0, 100, 30], [0, 30, 46, 70], [46, 30, 54, 70]],
+    [[0, 0, 60, 50], [60, 0, 40, 100], [0, 50, 60, 50]]
+  ][seed % 4];
+  const panels = L.map((r) => {
+    const [x, y, w, h] = r;
+    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h +
+      '" fill="#fff" stroke="#101010" stroke-width="1.2"/>' +
+      '<circle cx="' + (x + w * 0.3) + '" cy="' + (y + h * 0.42) + '" r="' + Math.min(w, h) * 0.14 + '" fill="#e2e2de"/>' +
+      '<path d="M' + (x + 4) + ' ' + (y + h - 6) + ' L' + (x + w - 8) + ' ' + (y + h * 0.2) +
+      '" stroke="#c4c4bf" stroke-width="1"/>' +
+      '<ellipse cx="' + (x + w * 0.72) + '" cy="' + (y + h * 0.22) + '" rx="' + Math.min(w, h) * 0.2 +
+      '" ry="' + Math.min(w, h) * 0.12 + '" fill="#fff" stroke="#101010" stroke-width="1"/>';
+  }).join('');
+  return '<svg viewBox="0 0 100 140" preserveAspectRatio="xMidYMid ' + (slice ? 'slice' : 'meet') +
+    '" style="' + (slice ? 'width:100%;height:100%' : 'height:100%;max-width:100%') + '">' +
+    '<rect width="100" height="140" fill="#fff"/>' + panels +
+    '<text x="50" y="135" font-size="3.6" fill="#9a9a96" text-anchor="middle">' + (seed + 1) + '</text></svg>';
+}
+
+function allBooks() {
+  const base = SERIES.map((s, i) => ({ kind:'normal', idx:i, n:s.n, read:s.read, pages:s.pages, fmt:s.fmt, art:i }));
+  if (!S.virtual) {
+    base.push({ kind:'merged', idx:-1, n:PkgAsOne.n, read:PkgAsOne.read, pages:PkgAsOne.pages, fmt:PkgAsOne.fmt, art:2 });
+  } else {
+    PACKAGE.works.forEach((w, j) => base.push({
+      kind:'virtual', idx:j, n:w.n, read:w.read, pages:w.pages, fmt:w.fmt, art:w.art, samepkg:true
+    }));
+  }
+  return base;
+}
+
+function coverHTML(b) {
+  const pct = Math.round(b.read / b.pages * 100);
+  const samepkg = b.samepkg ? '<span class="samepkg">同包</span>' : '';
+  const coverprog = '<div class="coverprog"><div class="cptxt">' + pct + '% · ' + b.read + '/' + b.pages + ' 页</div>' +
+    '<div class="bar"><i style="width:' + pct + '%"></i></div></div>';
+  return '<div class="cover">' + art(b.art, true) + coverprog + samepkg + '</div>';
+}
+
+function renderLib() {
+  const grid = document.getElementById('lib-grid');
+  const scan = document.getElementById('lib-scan');
+  const states = document.querySelectorAll('.state');
+  const books = allBooks();
+  document.getElementById('lib-count').textContent = books.length + ' 个系列 · 本地 ' +
+    books.reduce((a, b) => a + b.pages, 0).toLocaleString() + ' 页';
+  let cards;
+  if (S.view === 'grid') {
+    cards = books.map((b) => '<div class="book" onclick="openBook(\'' + b.kind + '\',' + b.idx + ')">' +
+      coverHTML(b) + '<div class="name">' + b.n + '</div></div>').join('');
+    grid.className = 'lib-grid';
+  } else {
+    cards = books.map((b) => {
+      const pct = Math.round(b.read / b.pages * 100);
+      return '<div class="book listcard" onclick="openBook(\'' + b.kind + '\',' + b.idx + ')">' +
+        '<div class="cover">' + art(b.art, true) + (b.samepkg ? '<span class="samepkg">同包</span>' : '') + '</div>' +
+        '<div class="meta"><div class="name">' + b.n + '</div>' +
+        '<div class="prog"><span class="bar"><i style="width:' + pct + '%"></i></span><span>' + pct + '%</span></div></div></div>';
+    }).join('');
+    grid.className = '';
+  }
+  grid.innerHTML = cards;
+  grid.style.display = S.lib === 'normal' ? (S.view === 'grid' ? 'grid' : 'block') : 'none';
+  scan.classList.toggle('on', S.lib === 'loading');
+  states.forEach(el => el.classList.toggle('on', el.dataset.state === S.lib));
+}
+
+const TREE = {
+  '链锯人': { '第01卷.cbz': 24, '第02卷.cbz': 22, '第03卷.cbz': 20 },
+  '海贼王': { '第001话 图片文件夹': 18, '第002话 图片文件夹': 16 },
+  '进击的巨人.cbr': 40,
+  '浪客行 第01卷.pdf': 60,
+  '作者全集_2005-2015.cbz': 'ARCHIVE'   // U3：可进入的包内文件树
+};
+let path = ['/存储/漫画'];
+
+function nodeAt(p) { let node = TREE; for (let i = 2; i < p.length; i++) node = node[p[i]] || {}; return node; }
+function renderBrowse() {
+  document.getElementById('crumb').textContent = path.join(' / ');
+  const node = nodeAt(path);
+  document.getElementById('folder-list').innerHTML = Object.keys(node).map(k => {
+    const v = node[k]; const isDir = typeof v === 'object'; const isArch = v === 'ARCHIVE';
+    const count = isArch ? '含多部作品 · 可进包内' : (isDir ? Object.keys(v).length + ' 卷' : v + ' 页');
+    const icon = isArch ? '▧' : (isDir ? '▣' : '▤');
+    const act = isArch ? (S.enterArchive ? "enterArchive()" : "openArchiveDirect('" + k + "')") : (isDir ? "enterFolder('" + k + "')" : "openFile('" + k + "'," + v + ")");
+    const tag = isArch ? (S.enterArchive ? '进包内' : '开读') : (isDir ? '系列' : '开读');
+    return '<div class="frow" onclick="' + act + '">' +
+      '<div class="fi">' + icon + '</div>' +
+      '<div class="fn"><b>' + k + '</b><span>' + count + '</span></div>' +
+      '<span class="tag">' + tag + '</span></div>';
+  }).join('');
+}
+function enterFolder(name) { path.push(name); renderBrowse(); }
+
+// ===== U3：进入压缩包逐文件浏览 =====
+// 包内文件树：真实结构映射到 U1 虚拟系列（entryPath 前缀归属）
+const ARCHIVE = {
+  name: '作者全集_2005-2015.cbz',
+  root: [
+    { t:'dir', n:'短篇集·雨', meta:'3 话 · 42 页', work:0, children:[
+      { t:'img', n:'第01话.cbz', meta:'14 页 · 8.2 MB', entry:'短篇集·雨/第01话.cbz', pct:100 },
+      { t:'img', n:'第02话.cbz', meta:'15 页 · 9.1 MB', entry:'短篇集·雨/第02话.cbz', pct:100 },
+      { t:'img', n:'第03话.cbz', meta:'13 页 · 7.6 MB', entry:'短篇集·雨/第03话.cbz', pct:40 }
+    ]},
+    { t:'dir', n:'长篇·灯塔', meta:'12 话 · 980 页', work:1, children:null },
+    { t:'dir', n:'四格·日常', meta:'前缀分组 · 360 页', work:2, children:null },
+    { t:'img', n:'封面.jpg', meta:'1 页 · 1.2 MB', entry:'封面.jpg', pct:0 }
+  ]
+};
+let treePath = ['作者全集_2005-2015.cbz'];
+function nodeAtTree() {
+  let node = ARCHIVE.root;
+  for (let i = 1; i < treePath.length; i++) {
+    const found = node.find(x => x.n === treePath[i]);
+    if (!found || !found.children) return null;
+    node = found.children;
+  }
+  return node;
+}
+function renderTree() {
+  document.getElementById('tree-crumb').textContent = treePath.join(' / ') + (treePath.length===1 ? '' : ' /');
+  const node = nodeAtTree();
+  const c = document.getElementById('tree-content');
+  if (!node || node.length === 0) {
+    document.getElementById('tree-count').textContent = '0 项';
+    c.innerHTML = '<div class="treeempty"><div class="te">▤</div>这个目录里没有可阅读的图片<br>或已到嵌套层级上限</div>' +
+      '<button class="btn sm switchview" onclick="treeToSeries()">切到作品视图</button>';
+    return;
+  }
+  document.getElementById('tree-count').textContent = node.length + ' 项';
+  const rows = node.map(x => {
+    if (x.t === 'dir') {
+      return '<div class="trow" onclick="treeInto(\'' + x.n + '\')">' +
+        '<div class="ti">▣</div><div class="tn"><b>' + x.n + '</b><span>' + x.meta + ' · 目录</span></div>' +
+        '<span class="tread">进入</span></div>';
+    }
+    const read = x.pct > 0 ? (x.pct >= 100 ? '已读' : '第' + Math.round(x.pct/100*14) + '页') : '未读';
+    return '<div class="trow" onclick="openInnerFile(\'' + x.entry + '\',\'' + x.n + '\')">' +
+      '<div class="ti">▤</div><div class="tn"><b>' + x.n + '</b><span>' + x.meta + '</span></div>' +
+      '<span class="tread ' + (x.pct >= 100 ? 'done' : '') + '">' + read + '</span></div>';
+  }).join('');
+  const hasSplit = PACKAGE.works.length > 0;
+  c.innerHTML = '<div class="treeinfo">只读枚举中央目录路径 · <b>不解压</b> · 翻页按条目偏移随机读取<br>' +
+    '每条进度与作品视图共用同一张表（统一进度键 6.4-D）</div>' + rows +
+    '<button class="btn sm switchview" onclick="treeToSeries()"' + (hasSplit ? '' : ' disabled') + '>切到作品视图' + (hasSplit ? '' : '（该包未拆分）') + '</button>';
+}
+function enterArchive() { treePath = ['作者全集_2005-2015.cbz']; renderTree(); go('tree'); toast('已进入包内文件树（不解压，只读目录路径）'); }
+
+// U3 开关关闭：点压缩包不再进包内树，直接按作品/单卷开读
+function openArchiveDirect(name) {
+  S.cur = (name || '作者全集').replace(/\.(cbz|cbr|zip|rar)$/i, '');
+  S.vol = S.virtual ? '第1部作品' : '单卷';
+  S.total = 120; S.page = 1; S.art = 2;
+  go('reader');
+  toast(S.virtual ? '已关闭「进包内」· 直接按作品开读' : '已关闭「进包内」· 按单卷开读');
+}
+function swEnterArchive(el) {
+  el.classList.toggle('on'); S.enterArchive = el.classList.contains('on');
+  renderBrowse();
+  toast(S.enterArchive ? '进包内：开 · 点压缩包先看包内文件树' : '进包内：关 · 点压缩包直接开读');
+}
+function treeInto(name) {
+  if (treePath.length >= 4) { toast('嵌套层级已达上限（3层）'); return; }
+  treePath.push(name); renderTree();
+}
+function treeUp() { if (treePath.length > 1) { treePath.pop(); renderTree(); } else go('browse'); }
+function openInnerFile(entry, name) {
+  // 与 U1 共用原子进度；命中归属则同步作品落点
+  const hit = PACKAGE.works.findIndex(w => entry.indexOf(w.n) === 0);
+  S.cur = name.replace(/\.(cbz|jpg|png)$/i, ''); S.vol = '包内条目'; S.art = hit >= 0 ? PACKAGE.works[hit].art : 2;
+  S.total = 14; S.page = 1; S.innerEntry = entry;
+  go('reader');
+  if (hit >= 0) toast('文件树打开 · 命中作品「' + PACKAGE.works[hit].n + '」· 统一进度');
+  else toast('文件树打开 · 散文件条目 · 独立原子进度');
+}
+function treeToSeries() { toast('切到作品视图 · 进度与文件树一致'); openVirtual(0); }
+
+function openFile(name, pages) {
+  S.cur = name.replace(/\.(cbz|cbr|pdf)$/i, ''); S.vol = '单卷'; S.total = pages; S.page = 1; go('reader');
+  toast('按需解码：仅加载当前页与后 2 页');
+}
+
+function openBook(kind, idx) {
+  if (kind === 'normal') { openSeries(idx); return; }
+  if (kind === 'merged') {
+    toast('虚拟系列已关闭：一个包当作一卷（v1 行为）。到设置里打开可拆为 3 部作品。'); return;
+  }
+  openVirtual(idx);
+}
+
+function openSeries(i) {
+  const s = SERIES[i]; S.cur = s.n; S.art = i;
+  document.getElementById('ser-name').textContent = s.n;
+  document.getElementById('ser-name2').textContent = s.n;
+  document.getElementById('ser-sub').textContent = s.vols + ' 卷 · ' + s.pages + ' 页 · 已读 ' + Math.round(s.read / s.pages * 100) + '%';
+  document.getElementById('ser-cover').innerHTML = art(i, true);
+  document.getElementById('ser-meta').innerHTML = '本地 · ' + s.fmt + ' · ' + s.vols + ' 卷<br>最近阅读 2026-11-20 22:14<br>下一卷 第02卷 第 12 页';
+  document.getElementById('pkg-zone').innerHTML = '';
+  let rows = '';
+  for (let j = 1; j <= s.vols; j++) {
+    const vn = '第0' + j + '卷'; const done = j === 1 && s.read > 0;
+    rows += '<div class="volc" onclick="openReader(' + (j - 1) + ')">' +
+      '<div><div class="vt">' + vn + '</div><div class="vs">24 页 · ' + s.fmt + ' · 12.4 MB</div></div>' +
+      '<span class="tag ' + (done ? 'solid' : '') + '">' + (done ? '已读 35%' : '未读') + '</span></div>';
+  }
+  document.getElementById('vol-list').innerHTML = rows;
+  go('series');
+}
+
+function openVirtual(j) {
+  const w = PACKAGE.works[j];
+  S.cur = w.n; S.art = w.art;
+  document.getElementById('ser-name').textContent = w.n;
+  document.getElementById('ser-name2').textContent = w.n;
+  document.getElementById('ser-sub').textContent = '虚拟系列 · ' + w.pages + ' 页 · 已读 ' + Math.round(w.read / w.pages * 100) + '%';
+  document.getElementById('ser-cover').innerHTML = art(w.art, true);
+  document.getElementById('ser-meta').innerHTML = '来自包内 · ' + w.fmt + '<br>拆分规则：' + (w.split === 'p1' ? '顶层子目录法 (P1)' : '文件名前缀法 (P2)') +
+    '<br>上次读到 第 ' + w.lastPage + ' 页 · 进度独立';
+  // v2·U1：来源包区域，列同包其他作品 + 各自进度
+  const rowsWorks = PACKAGE.works.map((x, k) => {
+    const pct = Math.round(x.read / x.pages * 100);
+    return '<div class="pkgrow ' + (k === j ? 'cur' : '') + '" onclick="switchWork(' + k + ')">' +
+      '<span class="pn">' + x.n + '</span><span class="pp">' + pct + '% · 第 ' + x.lastPage + ' 页</span>' +
+      '<span class="ptag">' + (k === j ? '当前' : '切换') + '</span></div>';
+  }).join('');
+  document.getElementById('pkg-zone').innerHTML =
+    '<div class="pkgbox"><div class="pkghd">来源包：<b>' + PACKAGE.id + '</b>（同包共 ' + PACKAGE.works.length + ' 部）<br>' +
+    '不解压 · 逻辑拆分 · 各作品进度独立</div>' + rowsWorks + '</div>';
+  let rows = '';
+  const vols = Math.min(4, Math.ceil(w.pages / 200));
+  for (let v = 1; v <= vols; v++) {
+    rows += '<div class="volc" onclick="openReader(' + (v - 1) + ')">' +
+      '<div><div class="vt">第0' + v + '卷</div><div class="vs">包内条目 · 按需解码</div></div>' +
+      '<span class="tag">' + (v === 1 && w.read > 0 ? '已读 ' + Math.round(w.read / w.pages * 100) + '%' : '未读') + '</span></div>';
+  }
+  document.getElementById('vol-list').innerHTML = rows;
+  go('series');
+}
+
+function switchWork(k) {
+  const w = PACKAGE.works[k];
+  toast('切换到「' + w.n + '」· 独立进度：第 ' + w.lastPage + ' 页');
+  openVirtual(k);
+}
+
+function openReader(volIdx, page) { S.vol = '第0' + (volIdx + 1) + '卷'; S.page = page || 1; go('reader'); }
+
+function renderReader() {
+  const pg = document.getElementById('pages');
+  const dual = S.dual && S.page < S.total;
+  pg.className = 'pages ' + (dual ? 'dual' : 'single') + (S.crop ? ' crop' : '');
+  pg.style.flexDirection = S.rtl ? 'row-reverse' : 'row';
+  pg.innerHTML = dual ? (art(S.art + S.page - 1)) + art(S.art + S.page) : art(S.art + S.page - 1);
+  document.getElementById('ov-title').textContent = S.cur + ' · ' + S.vol + ' · ' + (S.dual ? '双页' : '单页');
+  document.getElementById('ov-page').textContent = S.page + ' / ' + S.total;
+  const rng = document.getElementById('rng'); rng.max = S.total; rng.value = S.page;
+  document.getElementById('z1').style.display = S.zones ? 'block' : 'none';
+  document.getElementById('z2').style.display = S.zones ? 'block' : 'none';
+  ['c-dual', 'c-crop', 'c-zone', 'c-rtl'].forEach((id, k) => {
+    const key = ['dual', 'crop', 'zones', 'rtl'][k];
+    document.getElementById(id).classList.toggle('on', S[key]);
+  });
+}
+function flip(d) {
+  const step = S.dual ? 2 : 1; const np = S.page + d * step;
+  if (np < 1) { toast('已是第一页'); return; }
+  if (np > S.total) { toast('已到最后一页 · 下一卷 第01页'); return; }
+  S.page = np; afterFlip();
+}
+function afterFlip() { S.flipCount++; if (S.fullEvery && S.flipCount % S.fullEvery === 0) fullRefresh(); renderReader(); }
+function fullRefresh() {
+  const f = document.getElementById('flash'); f.style.opacity = '1';
+  setTimeout(() => { f.style.opacity = '0'; }, 90);
+  toast('第 ' + S.flipCount + ' 页：整屏全刷一次，清残影');
+}
+function seek(v) { S.page = +v; renderReader(); }
+function tapStage(e) {
+  if (e.target.closest('.overlay')) return;
+  const r = document.getElementById('r-stage').getBoundingClientRect(); const x = (e.clientX - r.left) / r.width;
+  if (x > 0.33 && x < 0.66) { toggleOv(); return; }
+  const left = x <= 0.33; flip((left === S.rtl) ? 1 : -1);
+}
+function toggleOv() {
+  const on = !document.getElementById('ov-top').classList.contains('on');
+  document.getElementById('ov-top').classList.toggle('on', on);
+  document.getElementById('ov-bot').classList.toggle('on', on);
+}
+function toggleDual() { S.dual = !S.dual; renderReader(); toast(S.dual ? '双页跨页：适合 10.3 寸横屏' : '单页'); }
+function toggleCrop() { S.crop = !S.crop; renderReader(); toast(S.crop ? '裁白边：放大 7%，去掉扫描页边' : '已关闭裁白边'); }
+function toggleZones() { S.zones = !S.zones; renderReader(); }
+function toggleDir() { S.rtl = !S.rtl; renderReader(); toast(S.rtl ? '右→左（日漫）' : '左→右（国漫）'); }
+function sw(el, key) {
+  el.classList.toggle('on'); const on = el.classList.contains('on');
+  if (key) { S[key] = on; renderReader(); }
+  if (key === 'zones') document.getElementById('s-zone').classList.toggle('on', on);
+}
+function swVirtual(el) {
+  el.classList.toggle('on'); S.virtual = el.classList.contains('on');
+  renderLib();
+  toast(S.virtual ? '虚拟系列：开 · 同包作品拆开、进度独立' : '虚拟系列：关 · 一个包当作一卷（v1）');
+}
+function segDir(el, rtl) {
+  S.rtl = rtl; el.parentNode.querySelectorAll('button').forEach(b => b.classList.remove('on')); el.classList.add('on'); renderReader();
+}
+function setRefresh(v) {
+  S.refresh = v; const label = { fast: '快速（局部）', a2: 'A2（草图级）', quality: '普通（画质）' }[v];
+  document.getElementById('ref-badge').textContent = '刷新：' + label;
+  toast('翻页刷新切到 ' + label + '（厂商差异需实机校准）');
+}
+function setFullEvery(v) { S.fullEvery = +v; toast(v === 0 ? '已关闭定时全刷（残影会累积）' : '每 ' + v + ' 页全刷一次'); }
+function setDevice(v) {
+  const size = { '6': [300, 400], '7.8': [400, 533], '10.3': [500, 666], '13.3': [560, 420] }[v];
+  document.documentElement.style.setProperty('--dw', size[0] + 'px');
+  document.documentElement.style.setProperty('--dh', size[1] + 'px');
+  toast(v + ' 英寸 · ' + (v === '6' ? '单页为主' : '可开双页'));
+}
+function setLibState(v) { S.lib = v; renderLib(); }
+function setView(v) { S.view = v; document.getElementById('view').value = v; renderLib(); }
+function startScan() { setLibState('loading'); setTimeout(() => { setLibState('normal'); toast('扫描完成：含 1 个多作品包，拆出 3 个虚拟系列'); }, 1400); }
+// ===== L3 评审流程走查 =====
+function markFlow(name) {
+  document.querySelectorAll('.reviewbar button[data-flow]').forEach(b => b.classList.toggle('cur', b.dataset.flow === name));
+}
+function flowSeries() { openSeries(0); }
+function flowTree() { treePath = ['作者全集_2005-2015.cbz']; renderTree(); go('tree'); }
+function flowReader() { S.cur = '链锯人'; S.vol = '第01卷'; S.art = 0; openReader(0); }
+function flowErr(type) {
+  go('errpage');
+  const cfg = {
+    damaged: { code:'E-ZIP-CENTRAL · 第 3 项', top:'E-ZIP-CENTRAL', sym:'!', title:'文件损坏',
+      msg:'ZIP 中央目录缺失，无法读取页索引。', detail:'文件：作者全集_2005-2015.cbz（620 MB）<br>已索引的其余 8 个系列不受影响，可正常阅读。' },
+    encrypted: { code:'E-ZIP-ENCRYPTED', top:'E-ZIP-ENCRYPTED', sym:'⊘', title:'这是加密压缩包',
+      msg:'墨阅不支持密码保护的压缩包，请勿在设备上解密。', detail:'文件：加密_作品集.cbr<br>请在电脑上解密后，以普通 CBZ 重新拷入；墨阅不会尝试破解或保存密码。' },
+    solid: { code:'E-SOLAR-SEEK · 固实包', top:'E-SOLID-SEEK', sym:'⟳', title:'固实压缩包，正在重新定位',
+      msg:'第 2 页跳到第 40 页需顺序解压，约 5 秒，界面不会假死。', detail:'文件：老作品全集.cbr（300 MB · solid RAR）<br>进度条走完后定位到第 40 页；>300 MB 的 solid 包默认禁用预取 3 页。' }
+  }[type] || {};
+  document.getElementById('err-code').textContent = cfg.code;
+  document.getElementById('err-code-top').textContent = cfg.top;
+  document.getElementById('err-sym').textContent = cfg.sym;
+  document.getElementById('err-title').textContent = cfg.title;
+  document.getElementById('err-msg').textContent = cfg.msg;
+  document.getElementById('err-detail').innerHTML = cfg.detail;
+  ['damaged','encrypted','solid'].forEach(k => document.getElementById('ec-'+k).classList.toggle('on', k===type));
+}
+function pickPerm(kind) {
+  document.getElementById('po-all').classList.toggle('sel', kind==='all');
+  document.getElementById('po-saf').classList.toggle('sel', kind==='saf');
+  S.permKind = kind;
+}
+function finishPerm() {
+  toast(S.permKind==='saf' ? '已用 SAF 授权单目录（合规备选）' : '已授予所有文件访问');
+  go('library');
+}
+function go(name) {
+  document.querySelectorAll('.screen-body').forEach(el => el.classList.toggle('on', el.dataset.screen === name));
+  document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  if (['library','browse','series','tree','reader','settings','perm'].includes(name)) markFlow(name);
+  if (name === 'reader') renderReader();
+  if (name === 'browse') renderBrowse();
+  if (name === 'tree') renderTree();
+  if (name === 'library') renderLib();
+}
+let tt;
+function toast(msg) {
+  const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2200);
+}
+renderLib(); renderBrowse(); renderReader();
+</script>
+</body>
+</html>
