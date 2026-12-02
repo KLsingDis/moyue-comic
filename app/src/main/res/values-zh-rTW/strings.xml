@@ -173,6 +173,14 @@
     <string name="settings_render">閱讀品質</string>
     <string name="settings_contrast">對比度增強</string>
     <string name="settings_contrast_desc">加深墨色並把紙白推到純白，掃描件偏灰時很有用。</string>
+    <string name="settings_contrast_off">關閉</string>
+    <string name="settings_contrast_light">輕度</string>
+    <string name="settings_contrast_medium">中度</string>
+    <string name="settings_contrast_strong">強</string>
+    <string name="settings_fit">頁面適配</string>
+    <string name="settings_fit_desc">「整頁」一屏看完整頁；「適應寬度」把畫面放大到滿版寬度，超出的部分上下拖動查看。</string>
+    <string name="settings_fit_page">整頁</string>
+    <string name="settings_fit_width">適應寬度</string>
     <string name="settings_autocrop">自動裁切邊界</string>
     <string name="settings_autocrop_desc">自動偵測每頁四周的白邊並裁掉，讓畫面佔滿更多螢幕。</string>
     <string name="settings_diag">裝置診斷</string>

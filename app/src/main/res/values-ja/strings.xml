@@ -173,6 +173,14 @@
     <string name="settings_render">読書画質</string>
     <string name="settings_contrast">コントラスト強調</string>
     <string name="settings_contrast_desc">インクを濃くし、紙白を純白に引き上げます。スキャンが灰色がかっているときに効果的です。</string>
+    <string name="settings_contrast_off">オフ</string>
+    <string name="settings_contrast_light">弱</string>
+    <string name="settings_contrast_medium">中</string>
+    <string name="settings_contrast_strong">強</string>
+    <string name="settings_fit">ページの合わせ方</string>
+    <string name="settings_fit_desc">「全体」は 1 ページを画面内に収めます。「幅に合わせる」は画面幅いっぱいまで拡大し、はみ出した部分は上下にドラッグして表示します。</string>
+    <string name="settings_fit_page">全体</string>
+    <string name="settings_fit_width">幅に合わせる</string>
     <string name="settings_autocrop">余白の自動トリミング</string>
     <string name="settings_autocrop_desc">各ページ周囲の白い余白を検出して切り落とし、画面をより広く使えるようにします。</string>
     <string name="settings_diag">デバイス診断</string>

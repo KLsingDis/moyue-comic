@@ -173,6 +173,14 @@
     <string name="settings_render">Reading Quality</string>
     <string name="settings_contrast">Contrast Boost</string>
     <string name="settings_contrast_desc">Deepens ink and pushes paper white to pure white. Helps on greyish scans.</string>
+    <string name="settings_contrast_off">Off</string>
+    <string name="settings_contrast_light">Light</string>
+    <string name="settings_contrast_medium">Medium</string>
+    <string name="settings_contrast_strong">Strong</string>
+    <string name="settings_fit">Page Fit</string>
+    <string name="settings_fit_desc">Whole page keeps the full panel in view. Fit width enlarges the artwork until it fills the screen width; drag up and down to read the rest.</string>
+    <string name="settings_fit_page">Whole page</string>
+    <string name="settings_fit_width">Fit width</string>
     <string name="settings_autocrop">Auto Crop Margins</string>
     <string name="settings_autocrop_desc">Detects the white border around each page and crops it, so the artwork fills more of the screen.</string>
     <string name="settings_diag">Device Diagnostics</string>

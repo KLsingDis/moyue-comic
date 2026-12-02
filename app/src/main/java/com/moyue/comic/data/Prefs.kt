@@ -24,6 +24,11 @@ object Prefs {
     private const val K_UI_SCALE = "ui_scale_pct"
     private const val K_CONTRAST = "render_contrast"
     private const val K_AUTOCROP = "render_autocrop"
+    private const val K_FIT_MODE = "reader_fit_mode"
+
+    /** 页面适配：整页适应（默认）/ 适应宽度 */
+    const val FIT_PAGE = "page"
+    const val FIT_WIDTH = "width"
 
     private fun sp(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -90,10 +95,45 @@ object Prefs {
         sp(c).edit().putInt(K_UI_SCALE, v).apply()
     }
 
-    /** 阅读器对比度增强（ColorMatrix，默认关：先保证中性画质） */
-    fun contrast(c: Context): Boolean = sp(c).getBoolean(K_CONTRAST, false)
-    fun setContrast(c: Context, v: Boolean) {
-        sp(c).edit().putBoolean(K_CONTRAST, v).apply()
+    /**
+     * 阅读器对比度档位（默认「轻度」，见 [PixelMath.ContrastLevel]）。
+     *
+     * 1.3.1 及更早存的是 boolean（同名 key）。直接 getString 会抛
+     * ClassCastException，所以这里显式兜住旧值：true → medium，false → light。
+     * 旧 `false` 落到 `light` 而不是 `off`：那一版「关」等于一直发灰，
+     * 升级后不该把用户留在同一状态。
+     */
+    fun contrastLevel(c: Context): PixelMath.ContrastLevel {
+        val raw = try {
+            sp(c).getString(K_CONTRAST, null)
+        } catch (e: ClassCastException) {
+            null
+        }
+        if (raw == null) {
+            val legacy = try {
+                sp(c).getBoolean(K_CONTRAST, false)
+            } catch (e: ClassCastException) {
+                false
+            }
+            return if (legacy) PixelMath.ContrastLevel.MEDIUM else PixelMath.ContrastLevel.LIGHT
+        }
+        return PixelMath.ContrastLevel.from(raw)
+    }
+
+    fun setContrastLevel(c: Context, v: PixelMath.ContrastLevel) {
+        sp(c).edit().putString(K_CONTRAST, v.code).apply()
+    }
+
+    /**
+     * 页面适配方式：`page` 整页适应（默认）/ `width` 适应宽度（上下可拖动）。
+     */
+    fun fitMode(c: Context): String {
+        val v = sp(c).getString(K_FIT_MODE, FIT_PAGE) ?: FIT_PAGE
+        return if (v == FIT_WIDTH) FIT_WIDTH else FIT_PAGE
+    }
+
+    fun setFitMode(c: Context, v: String) {
+        sp(c).edit().putString(K_FIT_MODE, if (v == FIT_WIDTH) FIT_WIDTH else FIT_PAGE).apply()
     }
 
     /** 阅读器自动裁白边（默认开：漫画扫描件几乎都有白边） */

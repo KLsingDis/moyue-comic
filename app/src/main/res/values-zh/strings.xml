@@ -173,6 +173,14 @@
     <string name="settings_render">阅读画质</string>
     <string name="settings_contrast">对比度增强</string>
     <string name="settings_contrast_desc">加深墨色并把纸白提到纯白，扫描件发灰时有效。</string>
+    <string name="settings_contrast_off">关闭</string>
+    <string name="settings_contrast_light">轻度</string>
+    <string name="settings_contrast_medium">中度</string>
+    <string name="settings_contrast_strong">强</string>
+    <string name="settings_fit">页面适配</string>
+    <string name="settings_fit_desc">「整页」一屏看全一页；「适应宽度」把画面放大到铺满屏宽，多出的部分上下拖动查看。</string>
+    <string name="settings_fit_page">整页</string>
+    <string name="settings_fit_width">适应宽度</string>
     <string name="settings_autocrop">自动裁白边</string>
     <string name="settings_autocrop_desc">自动识别每页四周的白边并裁掉，让画面占满更多屏幕。</string>
     <string name="settings_diag">设备诊断</string>

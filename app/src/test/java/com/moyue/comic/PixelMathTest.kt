@@ -246,4 +246,110 @@ class PixelMathTest {
         assertEquals(0f, m[15])
         assertEquals(1f, m[18])
     }
+
+    // ---------------- 适应宽度 ----------------
+
+    @Test
+    fun fitWidth_fillsWidthAndKeepsAspect() {
+        // 1200×1800 竖排页 → 1024 宽的框：宽度撑满，高度等比到 1536（超出 768）
+        val fit = PixelMath.fitWidth(1200, 1800, 1024)
+        assertEquals(1024, fit[0])
+        assertEquals(1536, fit[1])
+    }
+
+    @Test
+    fun fitWidth_isWiderThanFitSize() {
+        // 这就是「适应宽度」的全部收益：同一页拿到的像素更多
+        val page = PixelMath.fitSize(1200, 1800, 1024, 768)
+        val wide = PixelMath.fitWidth(1200, 1800, 1024)
+        assertTrue("适应宽度应更宽：${wide[0]} vs ${page[0]}", wide[0] > page[0])
+    }
+
+    @Test
+    fun fitWidth_capsUpscaleAt4x() {
+        // 与 fitSize 同一上限，避免 1GB 机器被小图放大打爆
+        val fit = PixelMath.fitWidth(10, 10, 4000)
+        assertEquals(40, fit[0])
+    }
+
+    @Test
+    fun fitWidth_badArgs_returnsZeros() {
+        assertEquals(0, PixelMath.fitWidth(0, 100, 100)[0])
+        assertEquals(0, PixelMath.fitWidth(100, 100, 0)[1])
+    }
+
+    // ---------------- 分步减半 ----------------
+
+    @Test
+    fun halvings_halfOnceWhenClose() {
+        // 1200×1800 → 512×768：减一次到 600×900 就够，再减会小于目标
+        assertEquals(1, PixelMath.halvings(1200, 1800, 512, 768))
+    }
+
+    @Test
+    fun halvings_zeroWhenAlreadySmall() {
+        assertEquals(0, PixelMath.halvings(480, 720, 479, 718))
+        assertEquals(0, PixelMath.halvings(400, 600, 512, 768))
+    }
+
+    @Test
+    fun halvings_cappedAtTwo() {
+        // 极端大图也不超过 2 次：再多不赚，内存峰值反而升高
+        assertEquals(2, PixelMath.halvings(4000, 6000, 100, 150))
+        assertEquals(2, PixelMath.halvings(8000, 12000, 1, 1))
+    }
+
+    @Test
+    fun halvings_badArgs_returnsZero() {
+        assertEquals(0, PixelMath.halvings(0, 100, 10, 10))
+        assertEquals(0, PixelMath.halvings(100, 100, 0, 0))
+    }
+
+    // ---------------- 对比度档位 ----------------
+
+    @Test
+    fun contrastLevel_from_unknownFallsBackToLight() {
+        // 升级后不该突然变灰：未知/空值都回落到默认「轻度」
+        assertEquals(PixelMath.ContrastLevel.LIGHT, PixelMath.ContrastLevel.from(null))
+        assertEquals(PixelMath.ContrastLevel.LIGHT, PixelMath.ContrastLevel.from(""))
+        assertEquals(PixelMath.ContrastLevel.LIGHT, PixelMath.ContrastLevel.from("bogus"))
+    }
+
+    @Test
+    fun contrastLevel_from_parsesStoredCodes() {
+        for (lvl in PixelMath.ContrastLevel.values()) {
+            assertEquals(lvl, PixelMath.ContrastLevel.from(lvl.code))
+        }
+    }
+
+    @Test
+    fun contrastLevel_offIsIdentityMatrix() {
+        val m = PixelMath.contrastMatrix(PixelMath.ContrastLevel.OFF)
+        assertEquals(1f, m[0])
+        assertEquals(1f, m[6])
+        assertEquals(1f, m[12])
+        assertEquals(0f, m[4])
+    }
+
+    @Test
+    fun contrastLevel_allLevelsKeepWhiteWhiteAndBlackBlack() {
+        // 逐档守住两条：纸白不被压灰、墨色不被抬起。
+        // 这是墨水屏上「干净」与「发灰」的分界线。
+        for (lvl in PixelMath.ContrastLevel.values()) {
+            val m = PixelMath.contrastMatrix(lvl)
+            val white = (m[0] * 255f + m[4]).coerceIn(0f, 255f)
+            val black = m[4].coerceIn(0f, 255f)
+            assertTrue("${lvl.code} 纸白应 >= 250，实际 $white", white >= 250f)
+            assertTrue("${lvl.code} 墨色应 <= 10，实际 $black", black <= 10f)
+        }
+    }
+
+    @Test
+    fun contrastLevel_strongerLevelsRaiseGain() {
+        // 档位必须真的递增，否则设置里点哪个都一样
+        val l = PixelMath.contrastMatrix(PixelMath.ContrastLevel.LIGHT)[0]
+        val m = PixelMath.contrastMatrix(PixelMath.ContrastLevel.MEDIUM)[0]
+        val s = PixelMath.contrastMatrix(PixelMath.ContrastLevel.STRONG)[0]
+        assertTrue(l < m && m < s)
+    }
 }

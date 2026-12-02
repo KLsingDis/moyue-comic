@@ -22,6 +22,7 @@ import androidx.core.os.LocaleListCompat
 import com.moyue.comic.data.Analytics
 import com.moyue.comic.data.CoverLoader
 import com.moyue.comic.data.PasswordStore
+import com.moyue.comic.data.PixelMath
 import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.RarVolumes
 import com.moyue.comic.data.SafScanner
@@ -293,15 +294,75 @@ class SettingsActivity : AppCompatActivity() {
             schips.addView(c, lp)
         }
         content.addView(schips)
-        content.addView(mkSpace(6))
-        content.addView(switchRow(
-            getString(com.moyue.comic.R.string.settings_contrast),
+        content.addView(mkSpace(14))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_contrast), 13f, true, INK))
+        content.addView(mkSpace(4))
+        content.addView(mkText(
             getString(com.moyue.comic.R.string.settings_contrast_desc),
-            Prefs.contrast(this)
-        ) {
-            Prefs.setContrast(this, it)
-            Analytics.log(this, "setting_toggle", "mode" to "contrast", "ok" to it)
-        })
+            11f, false, INK2
+        ))
+        content.addView(mkSpace(8))
+        val cchips = LinearLayout(this)
+        cchips.orientation = LinearLayout.HORIZONTAL
+        val curContrast = Prefs.contrastLevel(this)
+        for (lvl in PixelMath.ContrastLevel.values()) {
+            val on = lvl == curContrast
+            val label = when (lvl) {
+                PixelMath.ContrastLevel.OFF -> getString(com.moyue.comic.R.string.settings_contrast_off)
+                PixelMath.ContrastLevel.LIGHT -> getString(com.moyue.comic.R.string.settings_contrast_light)
+                PixelMath.ContrastLevel.MEDIUM -> getString(com.moyue.comic.R.string.settings_contrast_medium)
+                PixelMath.ContrastLevel.STRONG -> getString(com.moyue.comic.R.string.settings_contrast_strong)
+            }
+            val c = mkText(label, 12f, on, if (on) PAPER else INK)
+            c.gravity = Gravity.CENTER
+            c.setPadding(0, dp(8), 0, dp(8))
+            c.setBackgroundColor(if (on) INK else CHIP)
+            c.setOnClickListener {
+                if (lvl == curContrast) return@setOnClickListener
+                Prefs.setContrastLevel(this, lvl)
+                Analytics.log(this, "setting_toggle", "mode" to "contrast", "reason" to lvl.code)
+                render()
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            cchips.addView(c, lp)
+        }
+        content.addView(cchips)
+
+        content.addView(mkSpace(14))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_fit), 13f, true, INK))
+        content.addView(mkSpace(4))
+        content.addView(mkText(
+            getString(com.moyue.comic.R.string.settings_fit_desc),
+            11f, false, INK2
+        ))
+        content.addView(mkSpace(8))
+        val fchips = LinearLayout(this)
+        fchips.orientation = LinearLayout.HORIZONTAL
+        val curFit = Prefs.fitMode(this)
+        for (mode in listOf(Prefs.FIT_PAGE, Prefs.FIT_WIDTH)) {
+            val on = mode == curFit
+            val label = if (mode == Prefs.FIT_WIDTH)
+                getString(com.moyue.comic.R.string.settings_fit_width)
+            else
+                getString(com.moyue.comic.R.string.settings_fit_page)
+            val c = mkText(label, 12f, on, if (on) PAPER else INK)
+            c.gravity = Gravity.CENTER
+            c.setPadding(0, dp(8), 0, dp(8))
+            c.setBackgroundColor(if (on) INK else CHIP)
+            c.setOnClickListener {
+                if (mode == curFit) return@setOnClickListener
+                Prefs.setFitMode(this, mode)
+                Analytics.log(this, "setting_toggle", "mode" to "fit", "reason" to mode)
+                render()
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            fchips.addView(c, lp)
+        }
+        content.addView(fchips)
+
+        content.addView(mkSpace(6))
         content.addView(switchRow(
             getString(com.moyue.comic.R.string.settings_autocrop),
             getString(com.moyue.comic.R.string.settings_autocrop_desc),

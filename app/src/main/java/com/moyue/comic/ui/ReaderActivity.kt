@@ -27,8 +27,11 @@ import com.moyue.comic.data.SeriesRepo
 import com.moyue.comic.data.SourceResolver
 import com.moyue.comic.model.VirtualSeries
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 
 class ReaderActivity : AppCompatActivity() {
 
@@ -48,6 +51,23 @@ class ReaderActivity : AppCompatActivity() {
     private var source: PageSource? = null
     private var lastSave = 0L
     private var current: Bitmap? = null
+
+    /** 正在进行的渲染任务：新翻页会先取消它，避免串行排队（RAR 解码是 @Synchronized） */
+    private var renderJob: Job? = null
+
+    /** 预取好的下一页（index → 位图）；只留一页，翻页用它省一次解码 */
+    /** 预取好的一页：位图 + 诊断信息 + 生成时的设置签名（签名不符就不能用） */
+    private class Prefetch(val index: Int, val bitmap: Bitmap, val cropped: Boolean, val sig: String)
+
+    private var prefetched: Prefetch? = null
+    private var prefetchJob: Job? = null
+
+    /** 适应宽度模式下，页面比屏幕高时允许上下拖动 */
+    private var panOffsetY = 0
+    private var panMaxY = 0
+    private var panTouchY = 0f
+    private var panStartOffset = 0
+    private var panned = false
 
     private var sessionStart = 0L
     private var flips = 0
@@ -187,7 +207,9 @@ class ReaderActivity : AppCompatActivity() {
         }
         topBar.addView(back)
 
-        val title = mkText(displaySeriesTitle(series.title), 13f, false, INK2)
+        // 标题用近黑而不是 #555：13sp 在 212PPI 上只有 17px 高，#555 的笔画
+        // 与纸白对比度不足，墨水屏「一淡就糊成一片灰」。字号 +1sp 让笔画更实。
+        val title = mkText(displaySeriesTitle(series.title), 14f, false, INK)
         title.maxLines = 1
         topBar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -207,19 +229,24 @@ class ReaderActivity : AppCompatActivity() {
         pageArea.setBackgroundColor(PAPER)
 
         image = ImageView(this)
-        // 位图已经在后台精确缩放到目标像素，FIT_CENTER 这里只做 1:1 贴图
-        image.scaleType = ImageView.ScaleType.FIT_CENTER
+        // 位图已经在后台精确缩放到目标像素，这里默认 1:1 贴图。
+        // 用 MATRIX 而不是 FIT_CENTER：适应宽度模式下位图可能比图片区高，
+        // FIT_CENTER 会把它强行塞回框内（等于白做适应宽度），MATRIX 则由我们
+        // 自己算位移，正好可以支持上下拖动。
+        image.scaleType = ImageView.ScaleType.MATRIX
         pageArea.addView(image, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
         // 三段点击区：左翻页 / 中央切换栏 / 右翻页
+        // 用 OnTouchListener 而不是 OnClickListener：适应宽度模式下这里还要接管上下拖动，
+        // 手势与点击必须在同一处决策，否则拖动会被当成翻页。
         val zones = LinearLayout(this)
         zones.orientation = LinearLayout.HORIZONTAL
         val left = View(this); val mid = View(this); val right = View(this)
-        left.setOnClickListener { flip(-1) }
-        right.setOnClickListener { flip(1) }
-        mid.setOnClickListener { toggleBar() }
+        installZone(left) { flip(-1) }
+        installZone(right) { flip(1) }
+        installZone(mid) { toggleBar() }
         zones.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         zones.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         zones.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
@@ -233,6 +260,9 @@ class ReaderActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
         lpL.gravity = Gravity.CENTER
+        // 默认不可见：只有「第一页」或「页面为空」时才显示。
+        // 每翻一页都把提示设成 VISIBLE，在墨水屏上等于强制刷一次白 —— 又慢又重残影。
+        loading.visibility = View.INVISIBLE
         pageArea.addView(loading, lpL)
 
         hint = mkText("", 11f, false, INK2)
@@ -271,6 +301,7 @@ class ReaderActivity : AppCompatActivity() {
         val target = index + delta
         if (target < 0 || target >= total) return
         index = target
+        panOffsetY = 0   // 翻页回到页首，不要接着上一页的滚动位置
         flips++
         Analytics.log(this, "page_flip", "index" to index, "total" to total,
             "from" to (index - delta), "fmt" to series.format, "solid" to (source?.solid ?: false))
@@ -298,8 +329,7 @@ class ReaderActivity : AppCompatActivity() {
 
     private fun render() {
         // 首帧 pageArea 还没测量到时先等一次布局再解码。
-        // 用「估算尺寸」解码会让位图在 ImageView 里被 FIT_CENTER 再缩一次，
-        // 那不是 1:1 贴图，细线和网点会被二次重采样 —— 又一次「糊」。
+        // 用「估算尺寸」解码会让位图随后被二次缩放，细线和网点会被重采样 —— 又一次「糊」。
         // 重试上限只是兜底，正常第一帧后就会走通。
         if (pageArea.width <= 0 || pageArea.height <= 0) {
             if (layoutWaits < 5) {
@@ -314,38 +344,67 @@ class ReaderActivity : AppCompatActivity() {
             layoutWaits = 0
         }
 
-        indicator.text = getString(com.moyue.comic.R.string.reader_page, index + 1, total)
-        loading.visibility = View.VISIBLE
-
         val box = pageBox()
         val crop = Prefs.autoCrop(this)
-        val target = index   // 快速连点翻页时，只认最后一次请求，防止旧页迟到覆盖
-        val sig = "${box[0]}x${box[1]}|$crop"
-        renderSig = sig
+        val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
+        val target = index   // 快速连点翻页时，只认最后一次请求
+        renderSig = renderSignature(box, crop, fitWidth)
 
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
+        // 页码**先不更新**：等位图真正贴上去再改。
+        // 旧实现这里就改页码，而解码还要几十到几百毫秒，于是出现「页码说第 12 页、
+        // 画面还是第 11 页」—— KOReader 的翻页不准也是这个成因。
+        // 只有从空白开始读（尚无任何画面）时才显示加载提示，避免每页刷一次白。
+        if (current == null) loading.visibility = View.VISIBLE
+
+        // 取消上一次尚未完成的渲染：RAR 解码是 @Synchronized，不取消就会排队，
+        // 连点三下等于串行解码三页，越点越卡。
+        renderJob?.cancel()
+        renderJob = lifecycleScope.launch {
+            // 预取的图只有在「页号 + 画质签名」都对得上时才能用；
+            // 用户在设置里改过适配方式/裁边后又翻页，旧图就是错的那一张。
+            val cached = prefetched
+            prefetched = null
+            val usable = cached?.takeIf { it.index == target && it.sig == renderSig }
+            if (cached != null && usable == null) PageImage.recycleQuietly(cached.bitmap)
+
+            val result = if (usable != null) {
+                // 命中预取：诊断面板要显示这一页的真实信息，而不是上一页的
+                val hit = usable.bitmap
+                ReaderStats.lastCropped = usable.cropped
+                ReaderStats.lastPageW = hit.width
+                ReaderStats.lastPageH = hit.height
+                PageImage.Result(hit, usable.cropped)
+            } else withContext(Dispatchers.IO) {
                 val t0 = System.currentTimeMillis()
+                var made: Bitmap? = null
                 try {
-                    val raw = source?.decode(target, box[0], box[1])
-                    PageImage.prepare(raw, box[0], box[1], crop).also { prepared ->
-                        val bmp = prepared.bitmap
-                        ReaderStats.lastDecodeMs = System.currentTimeMillis() - t0
-                        ReaderStats.lastCropped = prepared.cropped
-                        ReaderStats.lastPageW = bmp?.width ?: 0
-                        ReaderStats.lastPageH = bmp?.height ?: 0
-                    }
+                    val raw = source?.decode(target, box[0], box[1], fitWidth)
+                    val prepared = PageImage.prepare(raw, box[0], box[1], crop, fitWidth)
+                    made = prepared.bitmap
+                    ReaderStats.lastDecodeMs = System.currentTimeMillis() - t0
+                    ReaderStats.lastCropped = prepared.cropped
+                    ReaderStats.lastPageW = made?.width ?: 0
+                    ReaderStats.lastPageH = made?.height ?: 0
+                    // 已经取消（用户连点了下一页）：别把这一整页位图白扔掉，
+                    // 1GB 机器上每次取消漏一张就是几百 KB 的峰值。
+                    ensureActive()
+                    prepared
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    PageImage.recycleQuietly(made)
+                    throw e
                 } catch (e: Exception) {
                     null
                 }
             }
+
             if (isFinishing || isDestroyed) return@launch
             if (target != index) {
                 // 迟到的旧页：位图没人要了，立刻还回去，1GB 机器经不起堆
                 PageImage.recycleQuietly(result?.bitmap)
                 return@launch
             }
-            loading.visibility = View.GONE
+            // 只在真正有画面之后隐藏提示；INVISIBLE 不改变布局尺寸
+            loading.visibility = View.INVISIBLE
             val bmp = result?.bitmap
             if (bmp == null) {
                 // 加密包在密码错误时才走到这里，回到密码入口而不是「文件损坏」
@@ -357,9 +416,120 @@ class ReaderActivity : AppCompatActivity() {
             // 不显式 recycle 上一张：交给 GC，避免绘制中的位图被回收导致崩溃
             current = bmp
             image.setImageBitmap(bmp)
+            applyMatrix(bmp, box)
             applyContrast()
+            // 画面就位之后再更新页码，保证「看到哪页 = 显示哪页」
+            indicator.text = getString(com.moyue.comic.R.string.reader_page, index + 1, total)
             saveProgress(false)
             maybeFullRefresh()
+            startPrefetch()
+        }
+    }
+
+    /** 画质相关设置的签名：任何一项变了都要重渲染当前页 */
+    private fun renderSignature(box: IntArray, crop: Boolean, fitWidth: Boolean): String =
+        "${box[0]}x${box[1]}|$crop|$fitWidth"
+
+    /**
+     * 预取下一页。
+     *
+     * 只预取一页：A7 + 1GB 上留两张整页位图（约 1.4MB）是上限，
+     * 再多就开始和系统抢内存。命中时翻页是「零解码」的。
+     */
+    private fun startPrefetch() {
+        val next = index + 1
+        if (next >= total) return
+        if (prefetched?.index == next && prefetched?.sig == renderSig) return
+
+        prefetchJob?.cancel()
+        val box = pageBox()
+        if (box[0] <= 0 || box[1] <= 0) return
+        val crop = Prefs.autoCrop(this)
+        val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
+        val sig = renderSignature(box, crop, fitWidth)
+
+        prefetchJob = lifecycleScope.launch {
+            var made: Bitmap? = null
+            var madeCropped = false
+            val bmp = withContext(Dispatchers.IO) {
+                try {
+                    val raw = source?.decode(next, box[0], box[1], fitWidth)
+                    val prepared = PageImage.prepare(raw, box[0], box[1], crop, fitWidth)
+                    made = prepared.bitmap
+                    madeCropped = prepared.cropped
+                    // 取消发生在解码途中：先把这张还回去再抛，避免白占几百 KB
+                    ensureActive()
+                    prepared.bitmap
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    PageImage.recycleQuietly(made)
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            } ?: return@launch
+            if (isFinishing || isDestroyed || next != index + 1) {
+                PageImage.recycleQuietly(bmp)
+                return@launch
+            }
+            // 换掉旧的预取（可能已经过期）
+            PageImage.recycleQuietly(prefetched?.bitmap)
+            prefetched = Prefetch(next, bmp, madeCropped, sig)
+        }
+    }
+
+    /**
+     * 把位图按「原尺寸 + 水平居中」落到图片区。
+     *
+     * 位图是后台按目标像素精确生成的，所以缩放恒为 1；只有纵向留白或（适应宽度
+     * 模式下）纵向溢出。溢出时允许上下拖动，初始显示顶部。
+     */
+    private fun applyMatrix(bmp: Bitmap, box: IntArray) {
+        val m = android.graphics.Matrix()
+        val dx = ((box[0] - bmp.width) / 2f)
+        panMaxY = (bmp.height - box[1]).coerceAtLeast(0)
+        panOffsetY = panOffsetY.coerceIn(0, panMaxY)
+        val dy = if (panMaxY > 0) -panOffsetY.toFloat()
+        else ((box[1] - bmp.height) / 2f)
+        m.setTranslate(dx, dy)
+        image.imageMatrix = m
+    }
+
+    /**
+     * 三段点击区的手势处理。
+     *
+     * 适应宽度模式下页面比屏幕高，需要上下拖动；但只要指移动超过阈值就
+     * 判定为拖动，**不再触发点击**，否则想往上拖一点就会翻页。
+     */
+    private fun installZone(v: View, onClick: () -> Unit) {
+        // 必须消费 ACTION_DOWN（返回 true），否则后续 MOVE/UP 根本不会送到这个 View，
+        // 拖动就永远接不到；点击改为在 UP 里自己判定。
+        v.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    panTouchY = ev.y
+                    panStartOffset = panOffsetY
+                    panned = false
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (panMaxY <= 0) return@setOnTouchListener true
+                    val dy = (panTouchY - ev.y).toInt()
+                    if (!panned && kotlin.math.abs(dy) < dp(6)) return@setOnTouchListener true
+                    panned = true
+                    val next = (panStartOffset + dy).coerceIn(0, panMaxY)
+                    if (next != panOffsetY) {
+                        panOffsetY = next
+                        current?.let { applyMatrix(it, pageBox()) }
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!panned) onClick()
+                    true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
         }
     }
 
@@ -370,11 +540,12 @@ class ReaderActivity : AppCompatActivity() {
      * ColorMatrix 由渲染管线做，几乎零成本，而且开关时不用重新解码。
      */
     private fun applyContrast() {
-        if (Prefs.contrast(this)) {
-            val cm = ColorMatrix(PixelMath.contrastMatrix())
-            image.colorFilter = ColorMatrixColorFilter(cm)
-        } else {
+        val level = Prefs.contrastLevel(this)
+        if (level == PixelMath.ContrastLevel.OFF) {
             image.colorFilter = null
+        } else {
+            val cm = ColorMatrix(PixelMath.contrastMatrix(level))
+            image.colorFilter = ColorMatrixColorFilter(cm)
         }
     }
 
@@ -409,8 +580,15 @@ class ReaderActivity : AppCompatActivity() {
         // 从设置页回来：画质开关/缩放档位可能变了，重渲染一页即可看到效果
         if (::pageArea.isInitialized && ::series.isInitialized && source != null) {
             val box = pageBox()
-            val sig = "${box[0]}x${box[1]}|${Prefs.autoCrop(this)}"
-            if (sig != renderSig) render() else applyContrast()
+            val sig = renderSignature(box, Prefs.autoCrop(this), Prefs.fitMode(this) == Prefs.FIT_WIDTH)
+            if (sig != renderSig) {
+                // 画质/适配方式变了，预取的那张是按旧参数做的，留着会串味
+                PageImage.recycleQuietly(prefetched?.bitmap)
+                prefetched = null
+                render()
+            } else {
+                applyContrast()
+            }
         }
     }
 
@@ -428,6 +606,10 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        renderJob?.cancel()
+        prefetchJob?.cancel()
+        PageImage.recycleQuietly(prefetched?.bitmap)
+        prefetched = null
         try { source?.close() } catch (e: Exception) { }
         current = null
     }

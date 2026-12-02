@@ -33,8 +33,12 @@ fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density * UiScale.fa
  * `TextView.textSize` 本身已经按 `scaledDensity` 转换过一次，但墨水屏
  * 虚报 densityDpi=160 时那一步等于没放大。这里再乘一个 [UiScale] 倍率
  * 补齐，保证 13sp 在 212PPI 上真的是「13dp 的字」而不是 13 个像素。
+ *
+ * 结果取整到整数像素：13sp × 1.325 = 17.25px 这种半像素字号，字形边缘会
+ * 落在像素中间，墨水屏没有抗锯齿可依赖，看上去就是「发虚」。取整后每个
+ * 笔画都能对齐像素栅格。
  */
-fun Context.sp(v: Float): Float = v * UiScale.factor(this)
+fun Context.sp(v: Float): Float = Math.round(v * UiScale.factor(this)).toFloat()
 
 /** 将内部兜底分组名映射为当前语言展示文本 */
 fun Context.displaySeriesTitle(title: String): String =

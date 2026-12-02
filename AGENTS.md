@@ -88,12 +88,14 @@ app/src/main/java/com/moyue/comic/
 | 项 | 值 |
 |---|---|
 | 证书主体 | `CN=Moyue Comic, OU=Mobile, O=Moyue, L=Guangzhou, ST=Guangdong, C=CN` |
-| SHA-256 | `d9ba889495d9d40ae9572a4e1455b9c24b789c9ae1aa26b8b3ac8324d2581ff7` |
+| 证书 SHA-256 | `d9ba889495d9d40ae9572a4e1455b9c24b789c9ae1aa26b8b3ac8324d2581ff7` |
 | alias | `moyue` |
 | 主密钥 | `C:\Users\KLsing\keys\moyue-release.keystore` |
-| 仓库内副本 | `app/keystore/moyue-release.keystore`（同一文件，SHA-256 相同） |
+| 本机仓库副本 | `app/keystore/moyue-release.keystore`（与主密钥同一文件；**被 `.gitignore` 忽略，不随仓库分发**） |
 
-`v1.2.1` / `v1.3.0` / `v1.3.1` 都由这张证书签发。**换证书等于老用户无法覆盖安装**，`scripts/release.ps1` 会在发布前校验指纹并在不匹配时中止。
+> 密钥文件本身**不在版本库里**（`*.keystore` / `app/keystore/` 均已忽略）。新机器 / 新 agent 必须由维护者通过离线渠道提供 keystore 与口令，再运行 `scripts\set-release-env.ps1`。找不到密钥时不要「重新生成」——那会让老用户永远无法覆盖安装。
+
+`v1.2.1` / `v1.3.0` / `v1.3.1` 都由这张证书签发。**换证书等于老用户无法覆盖安装**，`scripts/release.ps1` 会在发布前校验证书指纹并在不匹配时中止。
 
 口令通过**用户级环境变量**提供，不落盘、不入库：
 
@@ -132,13 +134,15 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 
 ## 当前状态与下一步
 
-- 当前版本 `1.3.1`（`versionCode = 6`），已发布：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.1
-- 单测：5 个测试类 **62 个用例 0 失败**，其中 4 个 `RealArchiveTest` 用例需真实样本包，默认跳过（`-PsamplesDir=...` 可启用）。
+- 当前版本 `1.3.2`（`versionCode = 7`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.1
+- 单测：5 个测试类 **75 个用例 0 失败**，其中 4 个 `RealArchiveTest` 用例需真实样本包，默认跳过（`-PsamplesDir=...` 可启用）。
 - 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内文件树（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n。
 - 1.3.1 修复真机（小米阅读器 6"/1024×768/212PPI/Android 8.1）三个问题：顶栏遮挡、UI 颗粒感、画面发糊。方案见 `docs/墨水屏画质修复方案-v1.md`。
+- 1.3.2 做阅读清晰度二轮：对比度四档（默认轻度）、页面适配「整页 / 适应宽度」、分步减半、`sp()` 取整；翻页链路改单 Job 取消 + 预取下一页 + 页码后置（R4）。方案见同文档第 10 节。
 - 已知限制：RAR5 不支持（引导转 CBZ）；SAF 模式下分卷 RAR 的兄弟卷不可见；加密 ZIP 不支持。
 - 未做锐化与抖动：A7 四核 + 1GB 上翻页延迟风险大于收益。
 - 边角情形：若设备连 `xdpi` 也虚报（诊断面板显示倍率 ×1.00 但屏幕确实是 212PPI），自动归一失效，需在设置页手动选 130%。
+- 待真机验证（1.3.2）：「整页 + 轻度」与「适应宽度 + 轻度」两档手感对比，以及设置页诊断面板四行数据（面板/窗口尺寸、dpi、倍率、页面解码耗时）。
 
 ## 环境注意（踩过的坑）
 

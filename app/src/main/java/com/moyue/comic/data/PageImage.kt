@@ -10,7 +10,7 @@ import kotlin.math.max
  * 为什么必须「精确缩放到目标」而不是交给 ImageView 的 FIT_CENTER：
  * ImageView 在每帧绘制时用 Canvas 做一次双线性缩放，缩放倍率是任意小数
  * （512→479 这种），网点、速度线、细边框会被重采样成一半灰。先在后台线程
- * 用 `createScaledBitmap` 缩到**恰好**目标尺寸，绘制时就是 1:1 贴图。
+ * 用 `createScaledBitmap` 缩到**恰好**目标像素，绘制时就是 1:1 贴图。
  *
  * 代价是多一次 bitmap 拷贝（479×718 RGB_565 约 690KB，A7 上约 3~8ms）。
  */
@@ -26,8 +26,15 @@ object PageImage {
      * @param decoded 已按 [PixelMath.sampleSize] 降采样过的位图（可能被本函数回收）
      * @param boxW/boxH 图片可用区域的像素尺寸（已扣除工具栏）
      * @param crop 是否自动裁白边
+     * @param fitWidth true = 适应宽度（高度可超出 boxH，由 ImageView 支持上下拖动）
      */
-    fun prepare(decoded: Bitmap?, boxW: Int, boxH: Int, crop: Boolean): Result {
+    fun prepare(
+        decoded: Bitmap?,
+        boxW: Int,
+        boxH: Int,
+        crop: Boolean,
+        fitWidth: Boolean = false
+    ): Result {
         var bmp = decoded
         if (bmp == null || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
             return Result(null, false)
@@ -51,8 +58,19 @@ object PageImage {
             }
         }
 
+        val fit = if (fitWidth) {
+            PixelMath.fitWidth(bmp.width, bmp.height, boxW)
+        } else {
+            PixelMath.fitSize(bmp.width, bmp.height, boxW, boxH)
+        }
+
         // 已经等于目标尺寸就没必要再拷一次（翻到同尺寸页时能省一次分配）
-        val fit = PixelMath.fitSize(bmp.width, bmp.height, boxW, boxH)
+        if (fit[0] == bmp.width && fit[1] == bmp.height) return Result(bmp, cropped)
+
+        // 大倍率降采样先分步减半：一次 4 倍双线性会让网点拍频糊成灰，
+        // 每次只缩一半则采到全部像素，网点纹理能保住。
+        bmp = halveTo(bmp, fit[0], fit[1])
+
         if (fit[0] == bmp.width && fit[1] == bmp.height) return Result(bmp, cropped)
 
         val scaled = try {
@@ -62,6 +80,30 @@ object PageImage {
         } ?: return Result(bmp, cropped)
         if (scaled !== bmp) recycleQuietly(bmp)
         return Result(scaled, cropped)
+    }
+
+    /**
+     * 连续减半，直到再减一次就会小于目标。
+     *
+     * 用 `filter = true`（双线性）而不是 false：减半时双线性正好等价于
+     * 2×2 面积平均，噪声与网点都不会像最近邻那样丢点。
+     */
+    private fun halveTo(src: Bitmap, dstW: Int, dstH: Int): Bitmap {
+        val n = PixelMath.halvings(src.width, src.height, dstW, dstH)
+        if (n <= 0) return src
+        var cur = src
+        repeat(n) {
+            val w = (cur.width / 2).coerceAtLeast(1)
+            val h = (cur.height / 2).coerceAtLeast(1)
+            val next = try {
+                Bitmap.createScaledBitmap(cur, w, h, true)
+            } catch (e: Throwable) {
+                null
+            } ?: return cur
+            if (next !== cur) recycleQuietly(cur)
+            cur = next
+        }
+        return cur
     }
 
     /**
@@ -101,9 +143,18 @@ object PageImage {
     }
 
     /** 按目标框算解码选项（各 PageSource 共用，保证三种包走同一条画质链路） */
-    fun sampleOptions(srcW: Int, srcH: Int, boxW: Int, boxH: Int): BitmapFactory.Options {
-        val fit = PixelMath.fitSize(srcW, srcH, boxW, boxH)
+    fun sampleOptions(
+        srcW: Int,
+        srcH: Int,
+        boxW: Int,
+        boxH: Int,
+        fitWidth: Boolean = false
+    ): BitmapFactory.Options {
+        val fit = if (fitWidth) PixelMath.fitWidth(srcW, srcH, boxW)
+        else PixelMath.fitSize(srcW, srcH, boxW, boxH)
         return BitmapFactory.Options().apply {
+            // 采样只认「不小于目标」；适应宽度模式下高度会超框，用 fit[1] 参与
+            // 约束会让采样变粗，所以宽高都按实际目标算
             inSampleSize = PixelMath.sampleSize(srcW, srcH, fit[0], fit[1])
             inPreferredConfig = Bitmap.Config.RGB_565
         }

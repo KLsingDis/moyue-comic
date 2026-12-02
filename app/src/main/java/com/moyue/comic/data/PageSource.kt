@@ -20,7 +20,7 @@ import java.util.zip.ZipFile
 interface PageSource : java.io.Closeable {
     val pageCount: Int
     fun pageName(index: Int): String
-    fun decode(index: Int, reqW: Int, reqH: Int): Bitmap?
+    fun decode(index: Int, reqW: Int, reqH: Int, fitWidth: Boolean = false): Bitmap?
 
     /** 该包是否为固实压缩（跳页需顺序解压，用于提示与灰度判断） */
     val solid: Boolean get() = false
@@ -72,7 +72,7 @@ class ZipPageSource(file: File, names: List<String>?) : PageSource {
 
     override fun pageName(index: Int): String = entries.getOrNull(index) ?: ""
 
-    override fun decode(index: Int, reqW: Int, reqH: Int): Bitmap? {
+    override fun decode(index: Int, reqW: Int, reqH: Int, fitWidth: Boolean): Bitmap? {
         val name = entries.getOrNull(index) ?: return null
         val e = try { zip.getEntry(name) } catch (ex: Exception) { null } ?: return null
 
@@ -84,7 +84,7 @@ class ZipPageSource(file: File, names: List<String>?) : PageSource {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-        val opt = PageImage.sampleOptions(bounds.outWidth, bounds.outHeight, reqW, reqH)
+        val opt = PageImage.sampleOptions(bounds.outWidth, bounds.outHeight, reqW, reqH, fitWidth)
         return try {
             zip.getInputStream(e).use { BitmapFactory.decodeStream(it, null, opt) }
         } catch (ex: Exception) {
@@ -132,9 +132,9 @@ class RarPageSource(file: File, names: List<String>?, password: String? = null) 
 
     /** junrar 的 Archive 不是线程安全的，连点翻页会并发解码 —— 这里串行化 */
     @Synchronized
-    override fun decode(index: Int, reqW: Int, reqH: Int): Bitmap? =
+    override fun decode(index: Int, reqW: Int, reqH: Int, fitWidth: Boolean): Bitmap? =
         try {
-            RarEngine.decode(handle, pageName(index), reqW, reqH)
+            RarEngine.decode(handle, pageName(index), reqW, reqH, fitWidth)
         } catch (e: ArchiveException) {
             // 加密/损坏要让上层看到原因（能引导输入密码），不能一律吞成 null
             throw e
@@ -169,7 +169,7 @@ class PdfPageSource(private val file: File) : PageSource {
 
     override fun pageName(index: Int): String = "pdf:$index"
 
-    override fun decode(index: Int, reqW: Int, reqH: Int): Bitmap? {
+    override fun decode(index: Int, reqW: Int, reqH: Int, fitWidth: Boolean): Bitmap? {
         return try {
             val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             val renderer = PdfRenderer(pfd)
@@ -178,7 +178,8 @@ class PdfPageSource(private val file: File) : PageSource {
                 try {
                     // 直接渲染到「适配后的目标尺寸」，而不是先按请求宽度再让上层缩一次：
                     // PdfRenderer 是矢量渲染，按目标像素出图最锐；多缩一次只会白糊一层。
-                    val fit = PixelMath.fitSize(page.width, page.height, reqW, reqH)
+                    val fit = if (fitWidth) PixelMath.fitWidth(page.width, page.height, reqW)
+                    else PixelMath.fitSize(page.width, page.height, reqW, reqH)
                     val w = if (fit[0] > 0) fit[0] else page.width * 2
                     val h = if (fit[1] > 0) fit[1]
                     else (w.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)

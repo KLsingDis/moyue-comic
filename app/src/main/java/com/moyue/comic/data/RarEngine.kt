@@ -144,7 +144,7 @@ object RarEngine {
     }
 
     /** 只解目标条目；两遍流读取（先量尺寸再按采样率解码） */
-    fun decode(handle: Handle, name: String, reqW: Int, reqH: Int): Bitmap? {
+    fun decode(handle: Handle, name: String, reqW: Int, reqH: Int, fitWidth: Boolean = false): Bitmap? {
         val holder = handle.holderOf(name) ?: return null
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -157,7 +157,7 @@ object RarEngine {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-        val opt = PageImage.sampleOptions(bounds.outWidth, bounds.outHeight, reqW, reqH)
+        val opt = PageImage.sampleOptions(bounds.outWidth, bounds.outHeight, reqW, reqH, fitWidth)
         return try {
             stream(holder).use { BitmapFactory.decodeStream(it, null, opt) }
         } catch (e: ArchiveException) {
