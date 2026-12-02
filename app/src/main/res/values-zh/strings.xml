@@ -165,4 +165,23 @@
     <string name="error_retry">重试</string>
     <string name="error_back">返回</string>
     <string name="error_skip">跳过此文件</string>
+
+    <!-- 界面缩放 / 阅读画质 / 设备诊断 -->
+    <string name="settings_ui_scale">界面缩放</string>
+    <string name="settings_ui_scale_desc">文字和间距发粗，多因墨水屏把屏幕密度报错。「自动」会按面板真实像素密度归一。</string>
+    <string name="settings_ui_scale_auto">自动</string>
+    <string name="settings_render">阅读画质</string>
+    <string name="settings_contrast">对比度增强</string>
+    <string name="settings_contrast_desc">加深墨色并把纸白提到纯白，扫描件发灰时有效。</string>
+    <string name="settings_autocrop">自动裁白边</string>
+    <string name="settings_autocrop_desc">自动识别每页四周的白边并裁掉，让画面占满更多屏幕。</string>
+    <string name="settings_diag">设备诊断</string>
+    <string name="diag_screen_label">面板 / 窗口</string>
+    <string name="diag_dpi_label">屏幕密度</string>
+    <string name="diag_scale_label">界面缩放</string>
+    <string name="diag_vendor_label">设备</string>
+    <string name="diag_refresh_label">全刷接口</string>
+    <string name="diag_decode_label">页面解码</string>
+    <string name="diag_compat">应用窗口比面板小，系统正在把画面放大，所以看着发虚。可以到系统设置里关掉这个应用的兼容模式试试。</string>
+    <string name="vendor_xiaomi">小米 / 多看</string>
 </resources>

@@ -21,6 +21,9 @@ object Prefs {
     private const val K_LAZY_IMPORT = "saf_lazy_import"
     private const val K_REFRESH = "refresh_mode"
     private const val K_FLASH = "refresh_flash"
+    private const val K_UI_SCALE = "ui_scale_pct"
+    private const val K_CONTRAST = "render_contrast"
+    private const val K_AUTOCROP = "render_autocrop"
 
     private fun sp(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -76,6 +79,27 @@ object Prefs {
     fun flashFallback(c: Context): Boolean = sp(c).getBoolean(K_FLASH, false)
     fun setFlashFallback(c: Context, v: Boolean) {
         sp(c).edit().putBoolean(K_FLASH, v).apply()
+    }
+
+    /**
+     * UI 缩放档位（百分比）。0 = 自动（按 xdpi/densityDpi 归一）。
+     * 可选 0 / 100 / 115 / 130 / 150。
+     */
+    fun uiScalePct(c: Context): Int = sp(c).getInt(K_UI_SCALE, 0)
+    fun setUiScalePct(c: Context, v: Int) {
+        sp(c).edit().putInt(K_UI_SCALE, v).apply()
+    }
+
+    /** 阅读器对比度增强（ColorMatrix，默认关：先保证中性画质） */
+    fun contrast(c: Context): Boolean = sp(c).getBoolean(K_CONTRAST, false)
+    fun setContrast(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean(K_CONTRAST, v).apply()
+    }
+
+    /** 阅读器自动裁白边（默认开：漫画扫描件几乎都有白边） */
+    fun autoCrop(c: Context): Boolean = sp(c).getBoolean(K_AUTOCROP, true)
+    fun setAutoCrop(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean(K_AUTOCROP, v).apply()
     }
 
     fun libraryRoot(c: Context): String {

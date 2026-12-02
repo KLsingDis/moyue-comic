@@ -165,4 +165,23 @@
     <string name="error_retry">Retry</string>
     <string name="error_back">Back</string>
     <string name="error_skip">Skip This File</string>
+
+    <!-- Interface scale / Reading quality / Device diagnostics -->
+    <string name="settings_ui_scale">Interface Scale</string>
+    <string name="settings_ui_scale_desc">Some e-ink panels report the wrong screen density, which makes text and spacing look coarse. Auto follows the panel\'s real pixel density.</string>
+    <string name="settings_ui_scale_auto">Auto</string>
+    <string name="settings_render">Reading Quality</string>
+    <string name="settings_contrast">Contrast Boost</string>
+    <string name="settings_contrast_desc">Deepens ink and pushes paper white to pure white. Helps on greyish scans.</string>
+    <string name="settings_autocrop">Auto Crop Margins</string>
+    <string name="settings_autocrop_desc">Detects the white border around each page and crops it, so the artwork fills more of the screen.</string>
+    <string name="settings_diag">Device Diagnostics</string>
+    <string name="diag_screen_label">Panel / Window</string>
+    <string name="diag_dpi_label">Density</string>
+    <string name="diag_scale_label">UI Scale</string>
+    <string name="diag_vendor_label">Device</string>
+    <string name="diag_refresh_label">Full Refresh</string>
+    <string name="diag_decode_label">Page Decode</string>
+    <string name="diag_compat">The app window is smaller than the panel, so the system is upscaling it and everything looks blurry. Try turning off compatibility mode for this app in the system settings.</string>
+    <string name="vendor_xiaomi">Xiaomi / Duokan</string>
 </resources>

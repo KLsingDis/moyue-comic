@@ -22,6 +22,12 @@ class PermissionGuideActivity : AppCompatActivity() {
         setContentView(buildUi())
     }
 
+    override fun onResume() {
+        super.onResume()
+        // 界面缩放档位变了就按新档位重建（dp()/sp() 是构建 View 时求值的）
+        if (ScaleGate.rebuildIfChanged(this)) return
+    }
+
     private fun buildUi(): View {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL

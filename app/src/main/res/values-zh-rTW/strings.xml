@@ -165,4 +165,23 @@
     <string name="error_retry">重試</string>
     <string name="error_back">返回</string>
     <string name="error_skip">略過此檔案</string>
+
+    <!-- 介面縮放 / 閱讀品質 / 裝置診斷 -->
+    <string name="settings_ui_scale">介面縮放</string>
+    <string name="settings_ui_scale_desc">文字與間距變得粗糙，多半是電子紙面板回報了錯誤的螢幕密度。「自動」會依面板真實像素密度校正。</string>
+    <string name="settings_ui_scale_auto">自動</string>
+    <string name="settings_render">閱讀品質</string>
+    <string name="settings_contrast">對比度增強</string>
+    <string name="settings_contrast_desc">加深墨色並把紙白推到純白，掃描件偏灰時很有用。</string>
+    <string name="settings_autocrop">自動裁切邊界</string>
+    <string name="settings_autocrop_desc">自動偵測每頁四周的白邊並裁掉，讓畫面佔滿更多螢幕。</string>
+    <string name="settings_diag">裝置診斷</string>
+    <string name="diag_screen_label">面板 / 視窗</string>
+    <string name="diag_dpi_label">螢幕密度</string>
+    <string name="diag_scale_label">介面縮放</string>
+    <string name="diag_vendor_label">裝置</string>
+    <string name="diag_refresh_label">全刷介面</string>
+    <string name="diag_decode_label">頁面解碼</string>
+    <string name="diag_compat">應用程式視窗比面板小，系統正在把畫面放大，所以看起來很模糊。可以到系統設定裡關掉這個應用程式的相容模式試試。</string>
+    <string name="vendor_xiaomi">小米 / 多看</string>
 </resources>

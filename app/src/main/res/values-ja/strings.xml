@@ -165,4 +165,23 @@
     <string name="error_retry">再試行</string>
     <string name="error_back">戻る</string>
     <string name="error_skip">スキップ</string>
+
+    <!-- インターフェース倍率 / 読書画質 / デバイス診断 -->
+    <string name="settings_ui_scale">インターフェース倍率</string>
+    <string name="settings_ui_scale_desc">文字や余白が粗く見えるのは、電子ペーパー端末が画面密度を誤って報告していることが原因です。「自動」はパネルの実際のピクセル密度に合わせて補正します。</string>
+    <string name="settings_ui_scale_auto">自動</string>
+    <string name="settings_render">読書画質</string>
+    <string name="settings_contrast">コントラスト強調</string>
+    <string name="settings_contrast_desc">インクを濃くし、紙白を純白に引き上げます。スキャンが灰色がかっているときに効果的です。</string>
+    <string name="settings_autocrop">余白の自動トリミング</string>
+    <string name="settings_autocrop_desc">各ページ周囲の白い余白を検出して切り落とし、画面をより広く使えるようにします。</string>
+    <string name="settings_diag">デバイス診断</string>
+    <string name="diag_screen_label">パネル / ウィンドウ</string>
+    <string name="diag_dpi_label">画面密度</string>
+    <string name="diag_scale_label">UI 倍率</string>
+    <string name="diag_vendor_label">デバイス</string>
+    <string name="diag_refresh_label">フルリフレッシュ</string>
+    <string name="diag_decode_label">ページ展開</string>
+    <string name="diag_compat">アプリのウィンドウがパネルより小さいため、システムが画面を拡大しており、ぼやけて見えます。システム設定でこのアプリの互換モードをオフにしてみてください。</string>
+    <string name="vendor_xiaomi">Xiaomi / Duokan</string>
 </resources>

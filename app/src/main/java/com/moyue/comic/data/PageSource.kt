@@ -84,10 +84,7 @@ class ZipPageSource(file: File, names: List<String>?) : PageSource {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-        val opt = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
+        val opt = PageImage.sampleOptions(bounds.outWidth, bounds.outHeight, reqW, reqH)
         return try {
             zip.getInputStream(e).use { BitmapFactory.decodeStream(it, null, opt) }
         } catch (ex: Exception) {
@@ -100,11 +97,14 @@ class ZipPageSource(file: File, names: List<String>?) : PageSource {
     }
 
     companion object {
+        /**
+         * 采样倍率。历史实现只按 2 的幂且要求**宽高同时**满足，竖排漫画永远命中
+         * 不了 → 恒为 1（整张解码）→ 交给 Canvas 一次性大幅降采样 → 网点糊成灰。
+         * 现在按等比适配后的目标尺寸算（见 [PixelMath.sampleSize]）。
+         */
         fun sampleSize(w: Int, h: Int, reqW: Int, reqH: Int): Int {
-            if (w <= 0 || h <= 0 || reqW <= 0 || reqH <= 0) return 1
-            var s = 1
-            while (w / (s * 2) >= reqW && h / (s * 2) >= reqH) s *= 2
-            return s
+            val fit = PixelMath.fitSize(w, h, reqW, reqH)
+            return PixelMath.sampleSize(w, h, fit[0], fit[1])
         }
     }
 }
@@ -176,9 +176,12 @@ class PdfPageSource(private val file: File) : PageSource {
             try {
                 val page = renderer.openPage(index)
                 try {
-                    // 按请求宽度渲染，避免超大位图；墨水屏用 RGB_565 足够
-                    val w = if (reqW > 0) reqW else page.width * 2
-                    val h = (w.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                    // 直接渲染到「适配后的目标尺寸」，而不是先按请求宽度再让上层缩一次：
+                    // PdfRenderer 是矢量渲染，按目标像素出图最锐；多缩一次只会白糊一层。
+                    val fit = PixelMath.fitSize(page.width, page.height, reqW, reqH)
+                    val w = if (fit[0] > 0) fit[0] else page.width * 2
+                    val h = if (fit[1] > 0) fit[1]
+                    else (w.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
                     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
                     bmp.eraseColor(Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

@@ -157,10 +157,7 @@ object RarEngine {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-        val opt = BitmapFactory.Options().apply {
-            inSampleSize = ZipPageSource.sampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
+        val opt = PageImage.sampleOptions(bounds.outWidth, bounds.outHeight, reqW, reqH)
         return try {
             stream(holder).use { BitmapFactory.decodeStream(it, null, opt) }
         } catch (e: ArchiveException) {

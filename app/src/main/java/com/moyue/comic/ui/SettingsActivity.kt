@@ -2,6 +2,7 @@ package com.moyue.comic.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -24,6 +25,7 @@ import com.moyue.comic.data.PasswordStore
 import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.RarVolumes
 import com.moyue.comic.data.SafScanner
+import com.moyue.comic.data.UiScale
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -34,6 +36,11 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(buildUi())
         render()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (ScaleGate.rebuildIfChanged(this)) return
     }
 
     private fun buildUi(): View {
@@ -245,6 +252,66 @@ class SettingsActivity : AppCompatActivity() {
         })
         content.addView(mkLine())
 
+        // 阅读画质（界面缩放 / 对比度 / 自动裁边）
+        content.addView(mkSpace(20))
+        content.addView(mkLine())
+        content.addView(mkSpace(12))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_render), 14f, true, INK))
+        content.addView(mkSpace(8))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_ui_scale), 13f, true, INK))
+        content.addView(mkSpace(4))
+        content.addView(mkText(
+            getString(com.moyue.comic.R.string.settings_ui_scale_desc),
+            11f, false, INK2
+        ))
+        content.addView(mkSpace(8))
+        val schips = LinearLayout(this)
+        schips.orientation = LinearLayout.HORIZONTAL
+        val curPct = Prefs.uiScalePct(this)
+        for (pct in UiScale.PRESETS) {
+            val on = pct == curPct
+            val label = if (pct == 0)
+                getString(com.moyue.comic.R.string.settings_ui_scale_auto)
+            else
+                "$pct%"
+            val c = mkText(label, 12f, on, if (on) PAPER else INK)
+            c.gravity = Gravity.CENTER
+            c.setPadding(0, dp(8), 0, dp(8))
+            c.setBackgroundColor(if (on) INK else CHIP)
+            c.setOnClickListener {
+                if (pct == curPct) return@setOnClickListener
+                Prefs.setUiScalePct(this, pct)
+                UiScale.invalidate()
+                Analytics.log(this, "setting_toggle", "mode" to "ui_scale", "reason" to pct.toString())
+                // dp()/sp() 是构建 View 时求值的，光 render() 只重建正文、
+                // 顶栏与已建好的 chip 不会跟着变；整页重建一次最省心。
+                ScaleGate.markCurrent(this)
+                recreate()
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            schips.addView(c, lp)
+        }
+        content.addView(schips)
+        content.addView(mkSpace(6))
+        content.addView(switchRow(
+            getString(com.moyue.comic.R.string.settings_contrast),
+            getString(com.moyue.comic.R.string.settings_contrast_desc),
+            Prefs.contrast(this)
+        ) {
+            Prefs.setContrast(this, it)
+            Analytics.log(this, "setting_toggle", "mode" to "contrast", "ok" to it)
+        })
+        content.addView(switchRow(
+            getString(com.moyue.comic.R.string.settings_autocrop),
+            getString(com.moyue.comic.R.string.settings_autocrop_desc),
+            Prefs.autoCrop(this)
+        ) {
+            Prefs.setAutoCrop(this, it)
+            Analytics.log(this, "setting_toggle", "mode" to "autocrop", "ok" to it)
+        })
+        content.addView(mkLine())
+
         // 缓存
         content.addView(mkSpace(20))
         content.addView(mkLine())
@@ -305,6 +372,56 @@ class SettingsActivity : AppCompatActivity() {
         }
         diagRow.addView(bClearDiag, LinearLayout.LayoutParams(0, dp(42), 1f))
         content.addView(diagRow)
+
+        // 设备诊断：面板与窗口分辨率不一致 = 系统在做上采样，正是「看着发虚」的成因
+        content.addView(mkSpace(20))
+        content.addView(mkLine())
+        content.addView(mkSpace(12))
+        content.addView(mkText(getString(com.moyue.comic.R.string.settings_diag), 14f, true, INK))
+
+        val dm = resources.displayMetrics
+        val panel = UiScale.realSize(this)
+        val win = UiScale.windowSize(this)
+        val panelW = panel[0]
+        val panelH = panel[1]
+        val winW = win[0]
+        val winH = win[1]
+        val diagPct = Prefs.uiScalePct(this)
+        val scaleNote = if (diagPct == 0)
+            getString(com.moyue.comic.R.string.settings_ui_scale_auto)
+        else
+            "$diagPct%"
+        val diagLines = listOf(
+            getString(com.moyue.comic.R.string.diag_screen_label) to "$panelW×$panelH / $winW×$winH",
+            getString(com.moyue.comic.R.string.diag_dpi_label) to
+                "densityDpi=${dm.densityDpi}, xdpi=${"%.0f".format(dm.xdpi)}, " +
+                "ydpi=${"%.0f".format(dm.ydpi)}, density=${"%.2f".format(dm.density)}",
+            getString(com.moyue.comic.R.string.diag_scale_label) to
+                "×${"%.2f".format(UiScale.factor(this))} · $scaleNote",
+            getString(com.moyue.comic.R.string.diag_vendor_label) to
+                "${Build.MANUFACTURER} ${Build.MODEL} · ${EinkRefresh.vendorName(this)}",
+            getString(com.moyue.comic.R.string.diag_refresh_label) to
+                if (EinkRefresh.hasVendorApi()) "OK" else "fallback",
+            getString(com.moyue.comic.R.string.diag_decode_label) to ReaderStats.describe()
+        )
+        for ((label, value) in diagLines) {
+            content.addView(mkSpace(4))
+            content.addView(mkText("$label：$value", 11f, false, INK2))
+        }
+
+        // 窗口比面板小 → 系统在兼容模式下上采样，画面发虚
+        if (winW < panelW - 8 || winH < panelH - 8) {
+            content.addView(mkSpace(8))
+            val warn = mkText(
+                getString(com.moyue.comic.R.string.diag_compat),
+                11f, false, INK
+            )
+            warn.setBackgroundColor(CHIP)
+            warn.setPadding(dp(8), dp(6), dp(8), dp(6))
+            content.addView(warn)
+        }
+        content.addView(mkSpace(6))
+        content.addView(mkLine())
 
         // 压缩包密码：只存在内存，退出即失效
         content.addView(mkSpace(16))

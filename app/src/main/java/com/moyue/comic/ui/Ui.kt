@@ -16,6 +16,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.moyue.comic.data.UiScale
 import kotlin.math.min
 
 val PAPER: Int = Color.WHITE
@@ -24,7 +25,16 @@ val INK2: Int = Color.parseColor("#555555")
 val LINE: Int = Color.parseColor("#DDDDDD")
 val CHIP: Int = Color.parseColor("#EEEEEE")
 
-fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density * UiScale.factor(this)).toInt()
+
+/**
+ * 字号归一：把「设计稿里的 sp」换算成这台设备该用的像素。
+ *
+ * `TextView.textSize` 本身已经按 `scaledDensity` 转换过一次，但墨水屏
+ * 虚报 densityDpi=160 时那一步等于没放大。这里再乘一个 [UiScale] 倍率
+ * 补齐，保证 13sp 在 212PPI 上真的是「13dp 的字」而不是 13 个像素。
+ */
+fun Context.sp(v: Float): Float = v * UiScale.factor(this)
 
 /** 将内部兜底分组名映射为当前语言展示文本 */
 fun Context.displaySeriesTitle(title: String): String =
@@ -38,7 +48,7 @@ fun Context.mkText(
 ): TextView {
     val t = TextView(this)
     t.text = s
-    t.textSize = size
+    t.textSize = sp(size)
     t.setTextColor(color)
     if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
     t.includeFontPadding = false
@@ -48,7 +58,7 @@ fun Context.mkText(
 fun Context.mkButton(label: String, filled: Boolean = true, onClick: () -> Unit): Button {
     val b = Button(this)
     b.text = label
-    b.textSize = 15f
+    b.textSize = sp(15f)
     b.isAllCaps = false
     b.stateListAnimator = null
     if (filled) {

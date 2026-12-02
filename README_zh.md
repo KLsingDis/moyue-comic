@@ -39,7 +39,7 @@
 | 项目 | 规格 |
 |---|---|
 | 应用包名 | `com.moyue.comic` |
-| 当前版本 | `1.3.0`（`versionCode = 5`） |
+| 当前版本 | `1.3.1`（`versionCode = 6`） |
 | 开发语言 | Kotlin `1.9.24`（纯代码构建 UI，无 XML 布局与 ViewBinding） |
 | Android SDK | `minSdk = 24` / `targetSdk = 34` / `compileSdk = 34` |
 | 构建工具 | Android Gradle Plugin `8.5.2` / Gradle `8.7` / JDK `17` |

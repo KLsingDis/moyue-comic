@@ -31,6 +31,7 @@
   - **PDF**: Built-in rendering support via `PdfRenderer`.
 - **Scoped Storage & On-Demand SAF Import**: Supports both All Files Access (`MANAGE_EXTERNAL_STORAGE`) and Storage Access Framework (SAF). In SAF mode, lazy on-demand import (`SafIndexer`) is enabled by default so initial bookshelf scans finish instantly with placeholder cards.
 - **E-Ink Display Optimization**: Pure black/white palette, zero transition animations, reflection-based Onyx/BOOX EPD full-refresh strategies (`off` / `n10` / `n6` / `each`), and optional black-screen flash fallback.
+- **E-Ink Reading Quality (`1.3.1`)**: Fixed top-bar overlay clipping, PPI-normalized typography/spacing with manual scale presets, target-size bitmap sampling with precise pre-scaling (1:1 blit, no Canvas resampling), optional auto white-margin cropping and `ColorMatrix` contrast boost, plus an on-device diagnostics panel (panel vs. window size, dpi, effective scale, decode latency).
 - **Multi-Language Support (i18n)**: Supports **English**, **Simplified Chinese (简体中文)**, **Traditional Chinese (繁體中文)**, and **Japanese (日本語)** with an in-app language switcher in Settings.
 - **Privacy by Design**: Zero network permissions (`INTERNET` is not requested). Local diagnostic telemetry is stored strictly in app-private `events.log` using a strict field allowlist (no filenames or paths) and can only be exported manually via `FileProvider`.
 
@@ -39,7 +40,7 @@
 | Component | Specification |
 |---|---|
 | Application ID | `com.moyue.comic` |
-| Version | `1.3.0` (`versionCode = 5`) |
+| Version | `1.3.1` (`versionCode = 6`) |
 | Language | Kotlin `1.9.24` (100% programmatic UI, no XML layouts or ViewBinding) |
 | Android SDK | `minSdk = 24` / `targetSdk = 34` / `compileSdk = 34` |
 | Build System | Android Gradle Plugin `8.5.2` / Gradle `8.7` / JDK `17` |

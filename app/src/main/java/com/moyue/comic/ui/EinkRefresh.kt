@@ -22,7 +22,7 @@ import com.moyue.comic.R
  */
 object EinkRefresh {
 
-    enum class Vendor { ONYX, IREADER, HISENSE, MEEBOOK, BIGME, LIKEBOOK, OTHER }
+    enum class Vendor { ONYX, IREADER, HISENSE, MEEBOOK, BIGME, LIKEBOOK, XIAOMI, OTHER }
 
     private val ONYX_EPD = arrayOf(
         "com.onyx.android.sdk.api.device.epd.EpdController",
@@ -47,6 +47,7 @@ object EinkRefresh {
             m.contains("meebook") -> Vendor.MEEBOOK
             m.contains("bigme") -> Vendor.BIGME
             m.contains("likebook") || m.contains("boyue") -> Vendor.LIKEBOOK
+            m.contains("xiaomi") || m.contains("duokan") || m.contains("mireader") -> Vendor.XIAOMI
             else -> Vendor.OTHER
         }
     }
@@ -58,6 +59,7 @@ object EinkRefresh {
         Vendor.MEEBOOK -> ctx.getString(R.string.vendor_meebook)
         Vendor.BIGME -> ctx.getString(R.string.vendor_bigme)
         Vendor.LIKEBOOK -> ctx.getString(R.string.vendor_likebook)
+        Vendor.XIAOMI -> ctx.getString(R.string.vendor_xiaomi)
         Vendor.OTHER -> ctx.getString(R.string.vendor_other)
     }
 
@@ -68,6 +70,7 @@ object EinkRefresh {
         Vendor.MEEBOOK -> "Meebook"
         Vendor.BIGME -> "Bigme"
         Vendor.LIKEBOOK -> "Likebook / 博阅"
+        Vendor.XIAOMI -> "小米 / 多看"
         Vendor.OTHER -> "通用设备"
     }
 
