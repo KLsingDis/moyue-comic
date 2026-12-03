@@ -35,8 +35,16 @@
           样张保留为「已知边界」基线，原因见
           docs/裁白边最大化方案-v1.md 第 10 节。
 
+      第 5 页 手动裁剪框（-Manual 生成）
+          整页 758×1424，内容框故意放在整页 10% 处（76,142)–(682,1282)，
+          框外 (30,700) 有一个 10×10 黑块。编辑器里把四边各设为 10%，
+          应用后内容框应贴住图片区左右边缘：left≈0 right≈0；
+          没生效时左白边 ≈76px（或 30px 的黑块），一眼能看出来。
+          手动框的期望边 = round(比例 × 页宽/页高)，与 CropConfig.fractionToPx 一致。
+
     用法：
         .\scripts\dev\crop-check.ps1 -MakeSample        # 生成并推送 zz_crop.cbz
+        .\scripts\dev\crop-check.ps1 -Manual           # 追加 P5 手动框页并推送
         .\scripts\dev\crop-check.ps1 -Shot <png>        # 量一张截屏的白边
         .\scripts\dev\crop-check.ps1 -Capture           # 现截一张再量
 
@@ -46,6 +54,7 @@
 [CmdletBinding()]
 param(
     [switch]$MakeSample,
+    [switch]$Manual,
     [switch]$Capture,
     [string]$Shot,
     [string]$SampleRemote = "/sdcard/Download/漫画/zz_crop.cbz",
@@ -183,14 +192,33 @@ function New-Page([string]$path, [int]$kind) {
             $g.DrawString('P4 dust 2x2 at x=20', $font, (New-Object System.Drawing.SolidBrush $black), 110, 200)
             $pen.Dispose(); $font.Dispose()
         }
+        5 {
+            # 手动裁剪框：内容框正好在整页 10% 处（76,142)–(682,1282)，
+            # 编辑器四边设 10% 应用后，内容框应贴住图片区左右边缘。
+            $g.Clear([System.Drawing.Color]::White)
+            # 框外标记：手动框生效时必须消失（没裁边时会留在 left≈30px）
+            $g.FillRectangle((New-Object System.Drawing.SolidBrush $black), 30, 700, 10, 10)
+            $pen = New-Object System.Drawing.Pen $black, 4
+            $l = [int][Math]::Round($PAGE_W * 0.1)   # 76
+            $t = [int][Math]::Round($PAGE_H * 0.1)   # 142
+            $r = [int][Math]::Round($PAGE_W * 0.9)   # 682
+            $b = [int][Math]::Round($PAGE_H * 0.9)   # 1282
+            $g.DrawRectangle($pen, $l, $t, ($r - $l), ($b - $t))
+            # 框内参考：两条内框，验证框内内容不被二次裁
+            $g.DrawRectangle($pen, ($l + 20), ($t + 20), ($r - $l - 40), ($b - $t - 40))
+            $font = New-Object System.Drawing.Font 'Arial', 40, ([System.Drawing.FontStyle]::Bold)
+            $g.DrawString('P5 manual 10%', $font, (New-Object System.Drawing.SolidBrush $black), ($l + 30), ($t + 40))
+            $pen.Dispose(); $font.Dispose()
+        }
     }
     $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
 }
 
-function New-Sample {
+function New-Sample([switch]$WithManual) {
     $pngs = @()
-    foreach ($k in 1..4) {
+    $last = if ($WithManual) { 5 } else { 4 }
+    foreach ($k in 1..$last) {
         $p = Join-Path $outDir ("page{0}.png" -f $k)
         if (Test-Path $p) { Remove-Item $p }
         New-Page $p $k
@@ -213,19 +241,26 @@ function New-Sample {
 $HEADER_Y = 149
 
 try {
-    if ($MakeSample) {
-        $cbz = New-Sample
+    if ($MakeSample -or $Manual) {
+        $cbz = New-Sample -WithManual:$Manual
         $adb = Resolve-Adb
         & $adb push $cbz $SampleRemote
         if ($LASTEXITCODE -ne 0) { Write-Host "adb push 失败"; exit 2 }
         Write-Host "已推送样张到 $SampleRemote"
-        Write-Host "下一步：书库打开 zz_crop → 整页 + 裁边三档各截一张 → -Shot 量白边"
+        if ($Manual) {
+            Write-Host "P5 手动框步骤：打开 zz_crop → 翻到第 5 页 → 长按「裁剪与留白」"
+            Write-Host "  → 手动裁剪本页 → 四边各 +5%×2 到 10%（左/上/右/下）"
+            Write-Host "  → 作用域「仅本页」→ 确定 → 截屏 → -Shot 量：期望 left≈0 right≈0"
+            Write-Host "  对照：裁边档位「关闭」且未应用手动框时，left≈76（或 30px 黑块）"
+        } else {
+            Write-Host "下一步：书库打开 zz_crop → 整页 + 裁边三档各截一张 → -Shot 量白边"
+        }
         exit 0
     }
 
     if (-not $Shot) {
         if (-not $Capture) {
-            Write-Host "用法：-MakeSample | -Capture | -Shot <png>"
+            Write-Host "用法：-MakeSample | -Manual | -Capture | -Shot <png>"
             exit 2
         }
         $adb = Resolve-Adb
