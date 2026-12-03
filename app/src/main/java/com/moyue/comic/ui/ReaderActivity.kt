@@ -67,7 +67,8 @@ class ReaderActivity : AppCompatActivity() {
         val bitmap: Bitmap,
         val cropped: Boolean,
         val sig: String,
-        val sharpenMs: Long = 0L
+        val sharpenMs: Long = 0L,
+        val cuts: IntArray = intArrayOf(0)
     )
 
     private var prefetched: Prefetch? = null
@@ -76,12 +77,17 @@ class ReaderActivity : AppCompatActivity() {
     /** 适应宽度模式下，页面比屏幕高时允许上下拖动 */
     private var panOffsetY = 0
     private var panMaxY = 0
+    /** 当前段允许拖动的纵向范围（段首行 .. 段尾 − 视口高）；段装得下时二者相等 */
+    private var panMinY = 0
     private var panTouchY = 0f
     private var panTouchX = 0f
     private var panStartOffset = 0
     private var panned = false
 
-    /** 适应宽度分页（1.3.8）：每段起始行 = panOffsetY 的取值；不溢出时恒 [0] 单段 */
+    /**
+     * 分页切点（1.3.9）：每段起始行，末段隐含到页底；单段恒 [0]。
+     * 由 [PageImage.prepare] 在后台线程算好，切点只落在全宽纸白沟或面板横框线上。
+     */
     private var segStarts = intArrayOf(0)
     private var segIndex = 0
 
@@ -123,10 +129,15 @@ class ReaderActivity : AppCompatActivity() {
         index = intent.getIntExtra("startIndex", 0).coerceIn(0, total - 1)
 
         // 回落到上次进度（统一进度键）
+        // 入口（书架 / 网格 / 详情页）都会显式传 startIndex，只有「传的页 == 存的那页」
+        // 才把段号一起恢复；书签 / 长按跳页到别的页仍从页首开始。
+        val startExtra = intent.getIntExtra("startIndex", -1)
         ProgressStore.getWork(this, series.packageId, series.seriesId)?.let { p ->
-            if (intent.getIntExtra("startIndex", -1) < 0 && p.hasProgress) {
+            if (!p.hasProgress) return@let
+            if (startExtra < 0) {
                 index = (p.pageIndex - 1).coerceIn(0, total - 1)
-                // 段号只在恢复同一页时有意义；显式跳页（书签/长按菜单）从页首开始
+                restoreSeg = p.segIndex
+            } else if (p.pageIndex - 1 == index) {
                 restoreSeg = p.segIndex
             }
         }
@@ -484,7 +495,7 @@ class ReaderActivity : AppCompatActivity() {
                 ReaderStats.lastSharpenMs = usable.sharpenMs
                 ReaderStats.lastPageW = hit.width
                 ReaderStats.lastPageH = hit.height
-                PageImage.Result(hit, usable.cropped, usable.sharpenMs)
+                PageImage.Result(hit, usable.cropped, usable.sharpenMs, usable.cuts)
             } else withContext(Dispatchers.IO) {
                 val t0 = System.currentTimeMillis()
                 var made: Bitmap? = null
@@ -535,17 +546,9 @@ class ReaderActivity : AppCompatActivity() {
             // 比值恒为 1，绘制退回 1:1 贴图。
             bmp.setDensity(resources.displayMetrics.densityDpi)
             image.setImageBitmap(bmp)
-            // 适应宽度分页：只有溢出才扫白沟（一次 getPixels，A7 上几毫秒）；
-            // 不溢出恒单段，点击区语义与 1.3.7 完全一致。
-            val overflow = bmp.height - box[1]
-            segStarts = if (overflow > 0) {
-                val px = IntArray(bmp.width * bmp.height)
-                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-                PixelMath.segmentStarts(
-                    bmp.height, box[1],
-                    PixelMath.gutterBands(bmp.width, bmp.height, px, dp(6))
-                )
-            } else intArrayOf(0)
+            // 分页切点已经在后台算好（PageImage.prepare）：不在主线程扫像素，
+            // 也不会出现「先按整页画一帧、再跳一下」的闪动。
+            segStarts = if (result.cuts.isNotEmpty()) result.cuts else intArrayOf(0)
             // 恢复上次退出时停的那一段（只消费一次）；翻页 / 跳页 / 改设置
             // 一律回到第 1 段 —— 否则翻到下一页还停在中段，用户会以为丢页首。
             segIndex = if (restoreSeg >= 0) restoreSeg.coerceIn(0, segStarts.size - 1) else 0
@@ -592,6 +595,7 @@ class ReaderActivity : AppCompatActivity() {
             var made: Bitmap? = null
             var madeCropped = false
             var madeSharpenMs = 0L
+            var madeCuts = intArrayOf(0)
             val bmp = withContext(Dispatchers.IO) {
                 try {
                     val raw = source?.decode(next, box[0], box[1], fitWidth)
@@ -599,6 +603,7 @@ class ReaderActivity : AppCompatActivity() {
                     made = prepared.bitmap
                     madeCropped = prepared.cropped
                     madeSharpenMs = prepared.sharpenMs
+                    madeCuts = prepared.cuts
                     // 取消发生在解码途中：先把这张还回去再抛，避免白占几百 KB
                     ensureActive()
                     prepared.bitmap
@@ -615,25 +620,43 @@ class ReaderActivity : AppCompatActivity() {
             }
             // 换掉旧的预取（可能已经过期）
             PageImage.recycleQuietly(prefetched?.bitmap)
-            prefetched = Prefetch(next, bmp, madeCropped, sig, madeSharpenMs)
+            prefetched = Prefetch(next, bmp, madeCropped, sig, madeSharpenMs, madeCuts)
         }
     }
 
     /**
      * 把位图按「原尺寸 + 水平居中」落到图片区。
      *
-     * 位图是后台按目标像素精确生成的，所以缩放恒为 1；只有纵向留白或（适应宽度
-     * 模式下）纵向溢出。溢出时允许上下拖动，初始显示顶部。
+     * 位图是后台按目标像素精确生成的，所以缩放恒为 1：只有纵向留白或（适应宽度
+     * 模式下）纵向溢出。当前段装得下就**从段首行开始显示、余白留在页尾**
+     * （**绝不硬切**）；装不下（超长页被 [PixelMath.SEG_MIN_SCALE] 卡住）才允许
+     * 在段内上下拖动。
+     *
+     * 1.3.9 验收时踩到的坑：段装得下就「垂直居中」，位图整体上移，屏幕上方的
+     * 留白会把**上一段**的内容露出来 —— 看起来正好像面板被屏幕边缘切了一半，
+     * 与「分页只为保证画面完整」的方向正好相反。所以多段页一律顶对齐：段首行
+     * 贴图片区顶边，余白全部在页尾；只有整页装得下的单段页才居中。
      */
     private fun applyMatrix(bmp: Bitmap, box: IntArray) {
+        val top = segStarts.getOrElse(segIndex) { 0 }
+        val bottom = if (segIndex + 1 < segStarts.size) segStarts[segIndex + 1] else bmp.height
+        val chunkH = (bottom - top).coerceAtLeast(1)
+        val slack = (chunkH - box[1]).coerceAtLeast(0)
+        panMinY = top
+        panMaxY = top + slack
+        panOffsetY = panOffsetY.coerceIn(panMinY, panMaxY)
+        val dy = if (slack > 0) -panOffsetY.toFloat()
+        else if (segStarts.size > 1) -top.toFloat()
+        else (box[1] - chunkH) / 2f
         val m = android.graphics.Matrix()
-        val dx = ((box[0] - bmp.width) / 2f)
-        panMaxY = (bmp.height - box[1]).coerceAtLeast(0)
-        panOffsetY = panOffsetY.coerceIn(0, panMaxY)
-        val dy = if (panMaxY > 0) -panOffsetY.toFloat()
-        else ((box[1] - bmp.height) / 2f)
-        m.setTranslate(dx, dy)
+        m.setTranslate((box[0] - bmp.width) / 2f, dy)
         image.imageMatrix = m
+        // 段比视口矮时，视口下半部分会继续画出**下一段**的画面：p10 切成 445/630
+        // 就是「第 1 段看起来没切、第 2 段又把同一批面板再显示一次」。裁剪到段高，
+        // 段外露出 pageArea 的纸色底 —— 这才是「每段独立一张图」。
+        image.clipBounds = if (segStarts.size > 1 && slack == 0) {
+            android.graphics.Rect(0, 0, box[0], chunkH)
+        } else null
     }
 
     /**
@@ -674,11 +697,11 @@ class ReaderActivity : AppCompatActivity() {
                     val moved = kotlin.math.abs(ev.y - panTouchY) > dp(8) ||
                         kotlin.math.abs(ev.x - panTouchX) > dp(8)
                     if (moved) cancelHold()
-                    if (panMaxY <= 0) return@setOnTouchListener true
+                    if (panMaxY <= panMinY) return@setOnTouchListener true
                     val dy = (panTouchY - ev.y).toInt()
                     if (!panned && kotlin.math.abs(dy) < dp(6)) return@setOnTouchListener true
                     panned = true
-                    val next = (panStartOffset + dy).coerceIn(0, panMaxY)
+                    val next = (panStartOffset + dy).coerceIn(panMinY, panMaxY)
                     if (next != panOffsetY) {
                         panOffsetY = next
                         current?.let { applyMatrix(it, pageBox()) }
@@ -688,7 +711,7 @@ class ReaderActivity : AppCompatActivity() {
                 android.view.MotionEvent.ACTION_UP -> {
                     cancelHold()
                     if (!panned) onClick()
-                    else if (panMaxY > 0) {
+                    else if (panMaxY > panMinY) {
                         // 拖动是微调：落定后把段号同步到当前偏移所在段。
                         // 只在 UP 改指示器，拖动过程中不刷文字（墨水屏残影）
                         val at = segmentAt(panOffsetY)

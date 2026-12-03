@@ -208,7 +208,7 @@
     <string name="settings_contrast_medium">中</string>
     <string name="settings_contrast_strong">強</string>
     <string name="settings_fit">ページの合わせ方</string>
-    <string name="settings_fit_desc">「全体」は 1 ページを画面内に収めます。「幅に合わせる」は画面幅いっぱいまで拡大し、はみ出した部分はパネル間の白い溝で自動分割：画面下/上をタップで段送り、ドラッグで微調整できます。</string>
+    <string name="settings_fit_desc">「全体」は 1 ページを画面内に収めます。「幅に合わせる」は画面幅いっぱいまで拡大し、はみ出した部分はパネル間の白い溝や枠線で自動分割、各段を個別にフィット：画面下/上をタップで段送り、段が長いときはドラッグで微調整できます。</string>
     <string name="settings_fit_page">全体</string>
     <string name="settings_fit_width">幅に合わせる</string>
     <string name="settings_autocrop">余白の自動トリミング</string>

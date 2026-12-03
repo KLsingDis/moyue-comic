@@ -715,77 +715,172 @@ class PixelMathTest {
         assertArrayEquals(copy, px)
     }
 
-    // ---------------- 适应宽度分页（1.3.8） ----------------
+    // ---------------- 适应宽度分页（1.3.9：安全切点 + DP） ----------------
 
-    @Test
-    fun gutterBands_findsCenterOfWhiteBand() {
-        val w = 40; val h = 100
-        val px = IntArray(w * h) { argb(0) }
-        for (y in 20..29) for (x in 0 until w) px[y * w + x] = argb(255)
-        for (y in 60..63) for (x in 0 until w) px[y * w + x] = argb(255)
-        assertArrayEquals(intArrayOf(24, 61), PixelMath.gutterBands(w, h, px, 4))
-    }
-
-    @Test
-    fun gutterBands_minBandFiltersHairline() {
-        val w = 40; val h = 60
-        val px = IntArray(w * h) { argb(0) }
-        for (x in 0 until w) px[30 * w + x] = argb(255)   // 1px 白缝是边框高光，不是沟
-        assertEquals(0, PixelMath.gutterBands(w, h, px, 4).size)
-    }
-
-    @Test
-    fun gutterBands_singleInkPixelDisqualifiesRow() {
-        val w = 40; val h = 40
+    /** 构造一页：默认纸白，[bands] 里每项「从..到」填成指定灰度（含两端） */
+    private fun pagePx(w: Int, h: Int, vararg bands: Triple<Int, Int, Int>): IntArray {
         val px = IntArray(w * h) { argb(255) }
-        px[20 * w + 7] = argb(200)   // 浅灰线稿：零容忍，该行不算沟
-        assertArrayEquals(intArrayOf(9, 30), PixelMath.gutterBands(w, h, px, 4))
-    }
-
-    @Test
-    fun segmentStarts_noOverflow_singleSegment() {
-        assertArrayEquals(intArrayOf(0), PixelMath.segmentStarts(800, 889, IntArray(0)))
-        assertArrayEquals(intArrayOf(0), PixelMath.segmentStarts(889, 889, IntArray(0)))
-    }
-
-    @Test
-    fun segmentStarts_noGutter_equalSplit() {
-        // 1149 高 / 889 视口：等分兜底，末段起始 = 1149 - 889
-        assertArrayEquals(intArrayOf(0, 260), PixelMath.segmentStarts(1149, 889, IntArray(0)))
-    }
-
-    @Test
-    fun segmentStarts_snapsToGutterInsideWindow() {
-        // 等分点 889，沟中心 860 落在窗口 [444, 889] → 吸附；末段仍钳到页底
-        assertArrayEquals(
-            intArrayOf(0, 860, 1111),
-            PixelMath.segmentStarts(2000, 889, intArrayOf(860))
-        )
-    }
-
-    @Test
-    fun segmentStarts_gutterTooCloseToStart_ignored() {
-        // 沟中心 300 早于窗口下限 444：不吸附，避免切出不足半屏的碎段
-        assertArrayEquals(intArrayOf(0, 260), PixelMath.segmentStarts(1149, 889, intArrayOf(300)))
-    }
-
-    @Test
-    fun segmentStarts_picksGutterClosestToIdeal() {
-        val s = PixelMath.segmentStarts(2000, 889, intArrayOf(500, 860))
-        assertEquals(860, s[1])
-    }
-
-    @Test
-    fun segmentStarts_coverageAndBottomInvariants() {
-        for (bmpH in intArrayOf(1000, 1149, 1778, 2000, 2600)) {
-            val s = PixelMath.segmentStarts(bmpH, 889, intArrayOf(500, 860, 1200, 1600, 2000))
-            assertEquals("首段恒从页顶开始", 0, s.first())
-            assertEquals("末段必须露出页底", bmpH - 889, s.last())
-            for (i in 1 until s.size) {
-                assertTrue("段间不允许留缝", s[i] <= s[i - 1] + 889)
-                if (i < s.size - 1) assertTrue("非末段步长至少半屏", s[i] - s[i - 1] >= 444)
-            }
+        for ((from, to, gray) in bands) {
+            for (y in from..to) for (x in 0 until w) px[y * w + x] = argb(gray)
         }
+        return px
+    }
+
+    @Test
+    fun pageCuts_noOverflow_singleSegment() {
+        val w = 80; val h = 800
+        val px = pagePx(w, h, Triple(0, h - 1, 0))
+        assertArrayEquals(intArrayOf(0), PixelMath.pageCuts(w, h, px, 811, 200))
+    }
+
+    @Test
+    fun pageCuts_blankPage_singleSegment() {
+        val w = 80; val h = 1200
+        val px = IntArray(w * h) { argb(255) }
+        assertArrayEquals(intArrayOf(0), PixelMath.pageCuts(w, h, px, 600, 200))
+    }
+
+    @Test
+    fun pageCuts_cutsAtFullWidthPaperGutter() {
+        // 上下两格之间 20 行全宽纸白：切在带首行，两段都装得下 → 不缩放
+        val w = 80; val h = 1000
+        val px = pagePx(w, h, Triple(0, 399, 0), Triple(420, 999, 0))
+        val cuts = PixelMath.pageCuts(w, h, px, 600, 200)
+        assertArrayEquals(intArrayOf(0, 400), cuts)
+        assertEquals(600, PixelMath.maxChunkHeight(cuts, h))
+        assertEquals(1f, PixelMath.chunkScale(PixelMath.maxChunkHeight(cuts, h), 600))
+    }
+
+    @Test
+    fun pageCuts_noGutter_noCut() {
+        // 满版暗页：既没有全宽白沟，整行墨量 100% 但带厚远超 w/24 → 不是框线
+        val w = 80; val h = 1000
+        val px = pagePx(w, h, Triple(0, h - 1, 0))
+        assertArrayEquals(intArrayOf(0), PixelMath.pageCuts(w, h, px, 600, 200))
+    }
+
+    @Test
+    fun pageCuts_panelRuleIsValidCut() {
+        // 面板黑框线：整行墨量 100%、厚度 3 行、上下 3 行只有零星墨 → 可切
+        val w = 80; val h = 700
+        val px = pagePx(w, h, Triple(0, 296, 0), Triple(300, 302, 0), Triple(306, 699, 0))
+        // 框线上下各 3 行只留 5px 墨：既不是零墨行带（不能当纸白沟），也不到 60% 宽
+        for (y in intArrayOf(297, 298, 299, 303, 304, 305)) {
+            for (x in 0 until 5) px[y * w + x] = argb(0)
+        }
+        assertArrayEquals(intArrayOf(0, 300), PixelMath.pageCuts(w, h, px, 400, 200))
+    }
+
+    @Test
+    fun pageCuts_singleInkPixelDisqualifiesGutter() {
+        // 零容忍：所谓「白沟」的每一行都有一颗墨点 → 不是沟，也不是框线 → 不切
+        val w = 80; val h = 1000
+        val px = pagePx(w, h, Triple(0, 399, 0), Triple(420, 999, 0))
+        for (y in 400..419) px[y * w + (y % w)] = argb(100)
+        assertArrayEquals(intArrayOf(0), PixelMath.pageCuts(w, h, px, 600, 200))
+    }
+
+    @Test
+    fun pageCuts_rejectsTinyChunk() {
+        // 100 行处有沟，但会切出 100 行碎段（< SEG_MIN_CHUNK=120）→ 只能切在 600
+        val w = 80; val h = 900
+        val px = pagePx(
+            w, h,
+            Triple(0, 99, 0), Triple(120, 599, 0), Triple(620, 899, 0)
+        )
+        assertArrayEquals(intArrayOf(0, 600), PixelMath.pageCuts(w, h, px, 600, 200))
+    }
+
+    @Test
+    fun pageCuts_threeRowPage_splitsAtShortOuterRows() {
+        // 常见三行页：上下两行只有 254/261 行，旧下限 270 会整页缩到 0.754。
+        // 254 行已是一整块面板，应允许切开并各自 1:1 显示。
+        val w = 80; val h = 518
+        val px = pagePx(w, h, Triple(0, 253, 0), Triple(257, 517, 0))
+        val cuts = PixelMath.pageCuts(w, h, px, 400, 200)
+        assertArrayEquals(intArrayOf(0, 254), cuts)
+        // 切点在沟首，第二段包含 3 行白沟 + 261 行内容
+        assertEquals(264, PixelMath.maxChunkHeight(cuts, h))
+        assertEquals(1f, PixelMath.chunkScale(PixelMath.maxChunkHeight(cuts, h), 400), 0.001f)
+    }
+
+    @Test
+    fun pageCuts_trailingWhitespace_isNotABlankChunk() {
+        // 正文止于 800，页尾 200 行白边：切在 800 会得到一整屏空白 → 拒绝该切点，
+        // 退回整页缩小（哪怕超视口），而不是让用户翻到一张白纸。
+        val w = 80; val h = 1000
+        val px = pagePx(w, h, Triple(0, 799, 0))
+        val cuts = PixelMath.pageCuts(w, h, px, 600, 200)
+        assertArrayEquals(intArrayOf(0), cuts)
+    }
+
+    @Test
+    fun pageCuts_verticalTextColumn_isNotAGutter() {
+        // 整页只有一列竖排字（免责页/后记）：字与字之间也是整行零墨，但两侧只有 5px 墨。
+        // 这种「沟」不是面板间的横向沟，切下去会把一句话从中间劈开 → 一个切点都不给。
+        val w = 80; val h = 1000
+        val px = IntArray(w * h) { argb(255) }
+        var y = 60
+        while (y < 940) {
+            for (r in y until y + 26) {
+                for (x in 38 until 43) px[r * w + x] = argb(0)
+            }
+            y += 32
+        }
+        assertArrayEquals(intArrayOf(0), PixelMath.pageCuts(w, h, px, 600, 200))
+    }
+
+    @Test
+    fun pageCuts_cutsAreOrderedAndInsidePage() {
+        val w = 60; val h = 1400
+        val px = pagePx(
+            w, h,
+            Triple(0, 399, 0), Triple(430, 799, 0), Triple(830, 1149, 0), Triple(1180, 1399, 0)
+        )
+        val cuts = PixelMath.pageCuts(w, h, px, 500, 200)
+        assertEquals("首段恒从页顶开始", 0, cuts.first())
+        for (i in 1 until cuts.size) {
+            assertTrue("切点必须严格递增：${cuts.toList()}", cuts[i] > cuts[i - 1])
+            assertTrue("切点必须落在页内：${cuts.toList()}", cuts[i] in 1 until h)
+        }
+        assertTrue("每段都不超过视口：${cuts.toList()}", PixelMath.maxChunkHeight(cuts, h) <= 500)
+    }
+
+    @Test
+    fun pageCuts_doesNotCutThroughInkRow() {
+        // 只有一条 3 行白沟，其余全是墨：切点必须正好落在沟首，不能落在墨行
+        val w = 80; val h = 1000
+        val px = pagePx(w, h, Triple(0, 499, 0), Triple(503, 999, 0))
+        val cuts = PixelMath.pageCuts(w, h, px, 600, 200)
+        assertEquals(500, cuts[1])
+        for (c in cuts) {
+            if (c == 0) continue
+            var ink = 0
+            for (x in 0 until w) if (PixelMath.luma(px[c * w + x]) < 200) ink++
+            assertEquals("切点 $c 必须是全宽纸白行", 0, ink)
+        }
+    }
+
+    @Test
+    fun chunkScale_clampsLongPage() {
+        assertEquals(1f, PixelMath.chunkScale(800, 811), 0.001f)
+        assertEquals(811f / 1075f, PixelMath.chunkScale(1075, 811), 0.001f)
+        assertEquals(PixelMath.SEG_MIN_SCALE, PixelMath.chunkScale(3000, 811), 0.001f)
+    }
+
+    @Test
+    fun scaleCuts_keepsOrderAndRange() {
+        val cuts = intArrayOf(0, 400, 900)
+        val out = PixelMath.scaleCuts(cuts, 0.5f, 500)
+        assertArrayEquals(intArrayOf(0, 200, 450), out)
+        // 极端缩放：仍然严格递增且不越界
+        val tiny = PixelMath.scaleCuts(cuts, 0.1f, 95)
+        for (i in 1 until tiny.size) {
+            assertTrue("缩放后切点必须递增：${tiny.toList()}", tiny[i] > tiny[i - 1])
+            assertTrue("缩放后切点必须在页内：${tiny.toList()}", tiny[i] < 95)
+        }
+        // 单段原样返回
+        assertArrayEquals(intArrayOf(0), PixelMath.scaleCuts(intArrayOf(0), 0.5f, 500))
     }
 
     // ---------------- 满 bleed 防线（1.3.8 R3） ----------------

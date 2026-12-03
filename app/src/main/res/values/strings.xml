@@ -208,7 +208,7 @@
     <string name="settings_contrast_medium">Medium</string>
     <string name="settings_contrast_strong">Strong</string>
     <string name="settings_fit">Page Fit</string>
-    <string name="settings_fit_desc">Whole page keeps the full panel in view. Fit width enlarges the artwork until it fills the screen width; the overflow is split into segments at the white gutters between panels — tap the bottom/top of the screen to step through them, or drag to fine-tune.</string>
+    <string name="settings_fit_desc">Whole page keeps the full panel in view. Fit width enlarges the artwork to fill the screen width and splits the overflow at panel gutters or panel borders, fitting each segment on its own: tap the bottom/top of the screen to step, or drag when a segment is still too tall.</string>
     <string name="settings_fit_page">Whole page</string>
     <string name="settings_fit_width">Fit width</string>
     <string name="settings_autocrop">Auto Crop Margins</string>

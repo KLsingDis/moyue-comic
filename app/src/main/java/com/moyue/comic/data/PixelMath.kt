@@ -345,66 +345,235 @@ object PixelMath {
     }
 
     /**
-     * 横向白沟（gutter）：整行全是纸白的连续行带，返回每个行带的中心行号。
+     * 切点候选的最少连续纸白行数。
      *
-     * 1.3.8 的适应宽度分页用它做段边界吸附：漫画面板之间几乎总有一条横向白沟，
-     * 段边界落在沟中心就不会把任何面板拦腰切。判白与 [contentRect] 同判据
-     * （零容忍，[PAPER_LUMA]），速度线/网点页只要有一像素墨色就不算沟。
-     *
-     * @param minBand 行带最少连续行数（调用方传 dp(6)）：1~2px 的纸白缝可能是
-     *                面板边框的高光，不是沟，吸附上去等于贴着边框切。
+     * 1~2px 的全宽白缝多半是面板边框的高光 / JPEG 振铃，贴着它切看起来像
+     * 「面板被削掉一条边」；3 行（约原图 7px）才算真的沟。
      */
-    fun gutterBands(
+    const val SEG_MIN_BAND = 3
+
+    /**
+     * 单段最小高度。1.3.9 验收发现「270px（maxChunk/3）」会把常见三行页挡在门外：
+     * 上下两行只有 254/261 行，整页只能缩到 0.754。120 行仍是一整块面板，
+     * 而且空白/切点代价会自己压住碎切。
+     */
+    const val SEG_MIN_CHUNK = 120
+
+    /** 段高超过视口时每像素的代价：重罚，宁可整页缩小也不把画格切一半 */
+    private const val SEG_OVER_COST = 8.0
+
+    /** 段高不足视口时每像素的代价：轻罚，只为避免切出只占小半屏的碎段 */
+    private const val SEG_WASTE_COST = 0.35
+
+    /** 每个切点的固定代价：抵消「多切一刀就少浪费一点」的倾向 */
+    private const val SEG_CUT_COST = 45.0
+
+    /** 切在面板黑框上的额外代价：有纸白沟时优先用沟 */
+    private const val SEG_RULE_COST = 20.0
+
+    /** 无安全切点时整页最多缩到视口的这个比例；再长就保留段内拖动 */
+    const val SEG_MIN_SCALE = 0.667f
+
+    /**
+     * 适应宽度分页：找**安全切点**，返回每段起始行 `[0, c1, c2, …]`
+     * （末段隐含到页底 h）。页不溢出或找不到安全切点时恒为 `[0]`。
+     *
+     * 为什么不沿用 1.3.8 的「窗口内吸附白沟 + 等分兜底」：兜底会在任意位置切，
+     * 真机反馈 kako 第 9 页第 2 段从面板正中开始，用户看到的是一个没有上边框
+     * 的半格。分页第一原则是**画面完整**，宁可整页缩小也不硬切。
+     *
+     * 候选只有两类，且都必须**横贯整幅宽**，切下去不可能穿过画格/人物/气泡：
+     *  1. **纸白行带**：整行零墨、连续 ≥ [SEG_MIN_BAND] 行，且上下 4 行内有一侧
+     *     墨量 ≥50% 宽（面板之间的横向沟；整页只有一列竖字的免责页不切）；
+     *  2. **面板横框线**：整行墨量 ≥80% 宽、最长连续暗段 ≥70% 宽、厚度 1..w/24，
+     *     且框线上下 3 行都 <60% 宽。成片画格的黑边框可以切（比纸白沟更省高度），
+     *     而满版暗页/深色成片画面因为「带外上下也有大片墨」被排除。
+     *
+     * 选段用 DP：段高 > [maxChunk] 重罚、< [maxChunk] 轻罚、每个切点固定罚。
+     * 「有沟就切、切完两段都装得下、没沟就一段」是同一个代价函数的自然结果，
+     * 不需要另写「优先 / 兜底」两套分支。
+     *
+     * @param maxChunk 单段允许的最大高度（视口高）
+     * @param threshold 判白阈值，传 [paperThreshold] 的结果；深色满版页整行都有墨，
+     *                  自然不会被当成沟
+     */
+    fun pageCuts(
         w: Int,
         h: Int,
         argb: IntArray,
-        minBand: Int,
+        maxChunk: Int,
         threshold: Int = PAPER_LUMA
     ): IntArray {
-        if (w <= 0 || h <= 0 || argb.size < w * h || minBand <= 0) return IntArray(0)
-        val centers = ArrayList<Int>()
+        if (w <= 0 || h <= 0 || argb.size < w * h || maxChunk <= 0 || h <= maxChunk) {
+            return intArrayOf(0)
+        }
+
+        // 逐行统计墨量（判白阈值的暗像素数）与最长连续暗段
+        val ink = IntArray(h)
+        val dark = IntArray(h)
+        var anyInk = false
+        for (y in 0 until h) {
+            val base = y * w
+            var c = 0
+            var run = 0
+            var best = 0
+            for (x in 0 until w) {
+                if (luma(argb[base + x]) < threshold) {
+                    c++
+                    run++
+                    if (run > best) best = run
+                } else {
+                    run = 0
+                }
+            }
+            ink[y] = c
+            dark[y] = best
+            if (c > 0) anyInk = true
+        }
+        if (!anyInk) return intArrayOf(0)   // 全白页：没有内容可切
+
+        val cands = ArrayList<Int>()
+        val isRule = BooleanArray(h)
+
+        // 候选 1：整行零墨的连续行带，切在带首行（带内全是纸白，切哪都一样）。
+        // 还必须有一侧紧邻「横贯的」内容：竖排免责声明/后记那种「整页只有一列竖字」
+        // 的页面，字与字之间也是整行零墨，若不拦会从句中切开（1.3.9 真机 ment 第 6 页）。
         var y = 0
         while (y < h) {
-            if (!rowBlank(argb, null, y * w, w, threshold)) {
+            if (ink[y] != 0) {
                 y++
                 continue
             }
-            val start = y
-            while (y < h && rowBlank(argb, null, y * w, w, threshold)) y++
-            if (y - start >= minBand) centers.add((start + y - 1) / 2)
+            val s = y
+            while (y < h && ink[y] == 0) y++
+            if (y - s < SEG_MIN_BAND) continue
+            var up = 0
+            var dn = 0
+            for (k in maxOf(0, s - 4) until s) up = maxOf(up, ink[k])
+            for (k in y until minOf(h, y + 4)) dn = maxOf(dn, ink[k])
+            if (maxOf(up, dn) * 2 >= w) cands.add(s)
         }
-        return centers.toIntArray()
+
+        // 候选 2：面板横框线（80% / 70% 用整数比较，避免浮点边界抖动）
+        val maxRule = maxOf(2, w / 24)
+        y = 0
+        while (y < h) {
+            if (ink[y] * 5 < w * 4 || dark[y] * 10 < w * 7) {
+                y++
+                continue
+            }
+            val s = y
+            while (y < h && ink[y] * 5 >= w * 4 && dark[y] * 10 >= w * 7) y++
+            if (y - s > maxRule) continue
+            var clean = true
+            var i = maxOf(0, s - 3)
+            while (i < s) {
+                if (ink[i] * 5 > w * 3) { clean = false; break }
+                i++
+            }
+            if (clean) {
+                i = y
+                val end = minOf(h, y + 3)
+                while (i < end) {
+                    if (ink[i] * 5 > w * 3) { clean = false; break }
+                    i++
+                }
+            }
+            if (clean && s > 0) {
+                cands.add(s)
+                isRule[s] = true
+            }
+        }
+        if (cands.isEmpty()) return intArrayOf(0)
+        cands.sort()
+
+        // 节点 = 页顶 + 候选 + 页底
+        val nodes = ArrayList<Int>(cands.size + 2)
+        nodes.add(0)
+        for (c in cands) {
+            if (c in 1 until h && nodes[nodes.size - 1] != c) nodes.add(c)
+        }
+        nodes.add(h)
+
+        val n = nodes.size
+        val best = DoubleArray(n) { Double.MAX_VALUE }
+        val prev = IntArray(n) { -1 }
+        best[0] = 0.0
+        // 每段必须真的有墨：否则页尾一大片白边会被切成「空白段」，
+        // 用户翻过去只看到一屏纸 —— 那是 bug 不是分页。
+        val inkSum = LongArray(h + 1)
+        for (row in 0 until h) inkSum[row + 1] = inkSum[row] + ink[row]
+        for (j in 1 until n) {
+            val bottom = nodes[j]
+            for (i in 0 until j) {
+                if (best[i] == Double.MAX_VALUE) continue
+                val ch = bottom - nodes[i]
+                if (ch < SEG_MIN_CHUNK) continue
+                if (inkSum[bottom] - inkSum[nodes[i]] <= 0) continue
+                var cost = best[i] + if (ch > maxChunk) {
+                    (ch - maxChunk) * SEG_OVER_COST
+                } else {
+                    (maxChunk - ch) * SEG_WASTE_COST
+                }
+                if (j < n - 1) {
+                    cost += SEG_CUT_COST + if (isRule[bottom]) SEG_RULE_COST else 0.0
+                }
+                if (cost < best[j]) {
+                    best[j] = cost
+                    prev[j] = i
+                }
+            }
+        }
+        if (best[n - 1] == Double.MAX_VALUE) return intArrayOf(0)
+
+        val starts = ArrayList<Int>()
+        var j = n - 1
+        while (j > 0) {
+            starts.add(nodes[j])
+            j = prev[j]
+            if (j < 0) return intArrayOf(0)
+        }
+        starts.add(0)
+        starts.sort()
+        // 最后一个元素恒为页底：段起点不含页底（末段隐含到 h）
+        if (starts.size < 2) return intArrayOf(0)
+        return starts.subList(0, starts.size - 1).toIntArray()
+    }
+
+    /** 切点数组里最高的那一段（末段到 [h]） */
+    fun maxChunkHeight(cuts: IntArray, h: Int): Int {
+        if (cuts.isEmpty() || h <= 0) return 0
+        var maxH = 0
+        for (i in cuts.indices) {
+            val end = if (i + 1 < cuts.size) cuts[i + 1] else h
+            if (end - cuts[i] > maxH) maxH = end - cuts[i]
+        }
+        return maxH
     }
 
     /**
-     * 适应宽度分页：把 [bmpH] 高的位图按视口 [boxH] 切成若干段，返回每段起始行
-     * （绝对坐标，即 panOffsetY 的取值）。不溢出时恒为 [0]（单段，语义同 1.3.7）。
-     *
-     * 段边界优先吸附白沟：在 [start + boxH/2, start + boxH] 窗口内取**最接近
-     * start + boxH** 的沟中心（窗口下限保证每段至少半屏，不会切出碎段）；
-     * 窗口内没有沟就等分兜底。末段起始恒为 bmpH - boxH，保证页底一定在某段里
-     * 完整露出 —— 「画面完整显示」是这条函数的硬不变量。
-     *
-     * 相邻段允许重叠（吸附点早于等分点时），重叠区是白沟，观感无代价；
-     * 但绝不允许留缝：next <= start + boxH 恒成立，故并集覆盖整页。
+     * 没有安全切点时整页要缩到多少才能一段装下。上限 1（不放大），
+     * 下限 [SEG_MIN_SCALE]：再长就保留段内拖动 —— 缩太狠反而看不清。
      */
-    fun segmentStarts(bmpH: Int, boxH: Int, gutters: IntArray): IntArray {
-        if (boxH <= 0 || bmpH <= boxH) return intArrayOf(0)
-        val panMax = bmpH - boxH
-        val starts = ArrayList<Int>()
-        starts.add(0)
-        var start = 0
-        while (start < panMax) {
-            val ideal = (start + boxH).coerceAtMost(panMax)
-            val lo = start + boxH / 2
-            var best = -1
-            for (g in gutters) if (g in lo..ideal && g > best) best = g
-            val next = if (best >= 0) best else ideal
-            if (next <= start) break   // 护栏：沟中心不可能早于窗口下限，双保险
-            starts.add(next)
-            start = next
+    fun chunkScale(maxChunkH: Int, boxH: Int): Float {
+        if (maxChunkH <= 0 || boxH <= 0 || maxChunkH <= boxH) return 1f
+        return maxOf(boxH.toFloat() / maxChunkH, SEG_MIN_SCALE)
+    }
+
+    /** 整页缩放后切点跟着换算；保持严格递增且落在 (0, h) 内 */
+    fun scaleCuts(cuts: IntArray, scale: Float, h: Int): IntArray {
+        if (cuts.size <= 1 || scale >= 0.999f || h <= 0) return cuts
+        val out = IntArray(cuts.size)
+        var last = -1
+        for (i in cuts.indices) {
+            var v = (cuts[i] * scale).toInt()
+            if (v <= last) v = last + 1
+            if (v >= h) v = h - 1
+            if (v <= last) v = last
+            out[i] = v
+            last = v
         }
-        return starts.toIntArray()
+        return if (out.size > 1 && out[1] <= out[0]) intArrayOf(0) else out
     }
 
     /**

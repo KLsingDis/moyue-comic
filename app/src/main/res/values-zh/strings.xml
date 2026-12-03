@@ -208,7 +208,7 @@
     <string name="settings_contrast_medium">中度</string>
     <string name="settings_contrast_strong">强</string>
     <string name="settings_fit">页面适配</string>
-    <string name="settings_fit_desc">「整页」一屏看全一页；「适应宽度」把画面放大到铺满屏宽，多出的部分按面板间白沟自动分段：点屏幕下/上段内翻页，也可上下拖动微调。</string>
+    <string name="settings_fit_desc">「整页」一屏看全一页；「适应宽度」把画面放大到铺满屏宽，超出的部分按面板间白沟或面板边框自动分段，每段单独适配：点屏幕下/上段内翻页，段太长可上下拖动。</string>
     <string name="settings_fit_page">整页</string>
     <string name="settings_fit_width">适应宽度</string>
     <string name="settings_autocrop">自动裁白边</string>

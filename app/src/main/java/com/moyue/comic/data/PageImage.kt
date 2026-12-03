@@ -26,8 +26,18 @@ object PageImage {
      */
     private const val SCAN_W = 360
 
-    /** 处理结果：位图 + 是否真的裁掉了白边（诊断面板要显示） */
-    data class Result(val bitmap: Bitmap?, val cropped: Boolean, val sharpenMs: Long = 0L)
+    /**
+     * 处理结果：位图 + 是否真的裁掉了白边（诊断面板要显示）+ 分页切点。
+     *
+     * [cuts] 是**最终位图**坐标里的段起始行（`[0, c1, …]`，末段隐含到页底）。
+     * 只有一个元素即单段（整页装得下，或找不到安全切点）。
+     */
+    data class Result(
+        val bitmap: Bitmap?,
+        val cropped: Boolean,
+        val sharpenMs: Long = 0L,
+        val cuts: IntArray = intArrayOf(0)
+    )
 
     /**
      * @param decoded 已按 [PixelMath.sampleSize] 降采样过的位图（可能被本函数回收）
@@ -96,6 +106,14 @@ object PageImage {
             }
         }
 
+        // 适应宽度分页：只有真的溢出才扫像素找切点（一次 getPixels，A7 上几毫秒）
+        var cuts = intArrayOf(0)
+        if (fitWidth && bmp.height > boxH) {
+            val chunked = fitChunks(bmp, boxH)
+            bmp = chunked.first
+            cuts = chunked.second
+        }
+
         // 锐化必须排在最后一步：作用在「已经是显示尺寸」的位上，代价只跟屏幕
         // 像素数有关，跟原图多大无关
         val sharpenMs = if (PixelMath.shouldSharpen(srcW, bmp.width, sharpen.amount)) {
@@ -103,7 +121,49 @@ object PageImage {
         } else {
             0L
         }
-        return Result(bmp, cropped, sharpenMs)
+        return Result(bmp, cropped, sharpenMs, cuts)
+    }
+
+    /**
+     * 适应宽度分页：算切点，必要时把整页缩到「最高的一段正好装进视口」。
+     *
+     * 缩放的判据是**段**而不是整页：有安全切点时各段本来就装得下（scale=1，
+     * 全宽显示，笔画最大）；找不到切点的满版页 / 跨页跨格页才退化成整页缩小，
+     * 观感等价于「整页」模式 —— 画面完整永远是第一位的。
+     */
+    private fun fitChunks(bmp: Bitmap, boxH: Int): Pair<Bitmap, IntArray> {
+        val w = bmp.width
+        val h = bmp.height
+        if (h <= boxH || w <= 0) return bmp to intArrayOf(0)
+
+        val px = try {
+            IntArray(w * h)
+        } catch (e: Throwable) {
+            return bmp to intArrayOf(0)
+        }
+        try {
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+        } catch (e: Throwable) {
+            return bmp to intArrayOf(0)
+        }
+        val threshold = PixelMath.paperThreshold(w, h, px)
+        var cuts = PixelMath.pageCuts(w, h, px, boxH, threshold)
+
+        val maxChunk = PixelMath.maxChunkHeight(cuts, h)
+        val scale = PixelMath.chunkScale(maxChunk, boxH)
+        if (scale >= 0.999f) return bmp to cuts
+
+        val nw = max(1, (w * scale).toInt())
+        val nh = max(1, (h * scale).toInt())
+        val scaled = try {
+            Bitmap.createScaledBitmap(bmp, nw, nh, true)
+        } catch (e: Throwable) {
+            null
+        } ?: return bmp to cuts
+        if (scaled === bmp) return bmp to cuts
+        recycleQuietly(bmp)
+        cuts = PixelMath.scaleCuts(cuts, scale, nh)
+        return scaled to cuts
     }
 
     /**
