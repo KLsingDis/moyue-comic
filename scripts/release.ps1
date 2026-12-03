@@ -160,6 +160,19 @@ if ($actualCode -ne $VersionCode -or $actualName -ne $VersionName) {
     Write-Host "已把 app/build.gradle.kts 改为 $VersionName ($VersionCode) 并提交"
 } else {
     Write-Host "版本号已是 $VersionName ($VersionCode)，无需改动"
+    # 迭代中已提前改好版本号时，上面的分支不会执行，main 也不会被推送。
+    # 那样 tag 会指向一个远端不存在的提交（1.3.8 就踩过一次），
+    # 所以这里补一次「本地领先就推」。
+    if (-not $SkipPush) {
+        $localHead = (git rev-parse HEAD).Trim()
+        $remoteLine = (git ls-remote origin refs/heads/main)
+        if ($LASTEXITCODE -ne 0) { throw "无法读取 origin/main" }
+        $remoteHead = if ($remoteLine) { ($remoteLine -split "`t")[0].Trim() } else { "" }
+        if ($localHead -ne $remoteHead) {
+            git push origin main
+            if ($LASTEXITCODE -ne 0) { throw "推送 main 失败" }
+        }
+    }
 }
 
 # ---------------------------------------------------------------------------
