@@ -79,6 +79,7 @@
 
     <!-- 閱讀器 -->
     <string name="reader_page">第 %1$d / %2$d 頁</string>
+    <string name="reader_page_seg">第 %1$d / %2$d 頁 · %3$d/%4$d</string>
     <string name="reader_solid_hint">固實壓縮檔，正在重新定位（約 3–8 秒）</string>
     <string name="reader_stream_hint">按需解碼：僅載入目前頁與後 2 頁</string>
     <string name="reader_menu_jump">跳頁</string>
@@ -207,11 +208,11 @@
     <string name="settings_contrast_medium">中度</string>
     <string name="settings_contrast_strong">強</string>
     <string name="settings_fit">頁面適配</string>
-    <string name="settings_fit_desc">「整頁」一屏看完整頁；「適應寬度」把畫面放大到滿版寬度，超出的部分上下拖動查看。</string>
+    <string name="settings_fit_desc">「整頁」一屏看完整頁；「適應寬度」把畫面放大到滿版寬度，超出的部分依面板間白溝自動分段：點螢幕下/上段內翻頁，也可上下拖動微調。</string>
     <string name="settings_fit_page">整頁</string>
     <string name="settings_fit_width">適應寬度</string>
     <string name="settings_autocrop">自動裁切邊界</string>
-    <string name="settings_autocrop_desc">裁掉每頁四周的純白邊。判白只認接近純白的紙面，任何淺灰線稿都會保留；預設關閉，保證整頁完整。</string>
+    <string name="settings_autocrop_desc">裁掉每頁四周的白邊。按四邊紙色自動判白，只認接近紙面的顏色，任何淺灰線稿都會保留；標準檔亦會剔除白邊上的孤立髒點。預設關閉，保證整頁完整。</string>
     <string name="settings_crop_off">關閉</string>
     <string name="settings_crop_conservative">保守</string>
     <string name="settings_crop_standard">標準</string>

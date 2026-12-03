@@ -12,25 +12,29 @@ package com.moyue.comic.data
 object PixelMath {
 
     /**
-     * 白边判定：亮度 >= 这个值才算「没被画过的纸面」。
+     * 固定兜底阈值：只有在纸色不可信（[PAPER_FLOOR] 以下）时才使用。
      *
      * 旧值 236 太松。扫描件里的浅灰线稿、网点、气泡边框常落在 200~235，
      * 缩略图上再被双线性平滑一次，就正好挤进 236 附近；整行因此被判成白边，
      * 1.3.4 在真机上把页面顶部的「——春天」气泡与第一格上沿整段吃掉了。
      *
-     * 1.3.5 提到 250，只放过接近纯白的纸面。代价是纸面本身偏灰（200~240）的
-     * 扫描件几乎不会被裁 —— 这正是要的方向：宁可留白边，也不能吃画面。
+     * 1.3.5 提到 250，只放过接近纯白的纸面；代价是纸面本身偏灰（235~248）的
+     * 扫描件几乎不会被裁。1.3.8 起改由 [paperThreshold] 按环带纸色自适应，
+     * 这里只作为「认不出纸色」时的安全回退 —— 宁可少裁，不能吃画面。
      */
     const val PAPER_LUMA = 250
 
-    /**
-     * 检测出的内容框至少要在**两个轴**上都占到这个比例，否则认定是误判、整页不裁。
-     *
-     * 白边上有脏点、纸纹、装订阴影时，零容忍扫描会停在这些像素上，框会缩成一个
-     * 很小的矩形；按它裁切等于把一颗脏点放大成整屏。真实漫画页的内容框远大于
-     * 25%（即便是留白很多的扉页），所以这条护栏不会误伤正常页面。
-     */
-    private const val MIN_CONTENT = 0.25f
+    /** 纸色采样环带宽度：四边各取该轴长度的 2% */
+    private const val PAPER_RING = 0.02f
+
+    /** 环带 p90 低于这个值：整页偏暗（夜景/满版暗页），自适应不可信，回退固定阈值 */
+    private const val PAPER_FLOOR = 235
+
+    /** 自适应阈值 = 纸色 - 偏差；判白略低于纸色，容忍纸纹与 JPEG 噪点 */
+    private const val PAPER_BIAS = 8
+
+    /** 自适应阈值下限：再低就会把浅灰线稿吃进「白边」 */
+    private const val PAPER_MIN = 232
 
     /**
      * 等比缩放进 box，返回 [w, h]。
@@ -114,38 +118,36 @@ object PixelMath {
     }
 
     /**
-     * 裁边档位。
+     * 裁边档位（1.3.8 Crop 2.0）。
      *
-     * 1.3.3 及更早是包围盒 + 整行均值；1.3.4 改成「一行里允许 N% 非白像素」。
-     * 后者仍被真机证伪：细线稿一行里本来就只有几个像素，落在允差里就被当成
-     * 白边，扫描可以一路越过它往页面里走（照片里「——春天」气泡消失、
-     * 第三格只剩顶部，就是上下两条边都被越过了）。
+     * 历史：1.3.3 是包围盒 + 整行均值；1.3.4 改成「一行里允许 N% 非白像素」，
+     * 两者都被真机证伪 —— 细线稿一行里本来就只有几个像素，落在允差里就被当成
+     * 白边，扫描一路越过去（照片里「——春天」气泡消失、第三格只剩顶部）。
+     * 1.3.5 改成零容忍 + 固定 250 阈值，但「白边上有孤立脏点」「纸色 235~248」
+     * 两类扫描件就完全裁不动。
      *
-     * 1.3.5 改成**零容忍**：一行/列里只要有**一个**像素暗于 [PAPER_LUMA]，
-     * 这条边立刻停住，不再往里扫。代价是「白边上有脏点/纸纹的扫描件不裁」，
-     * 换来的是任何浅色内容都不可能被当成白边。
-     *
-     * 另外两道护栏：
-     *  - 单边最多裁该轴的 [maxEdge]（保守 10% / 标准 20%）；
-     *  - 检测出的内容框在任一轴上小于 [MIN_CONTENT]（25%）就认定是误判，整页不裁。
-     *
-     * 第二条专治「白边上有个脏点」：脏点会让扫描停得很靠外，内容框只剩几个像素，
-     * 真裁下去就是把一个脏点放大成整屏。注意它检查的是**原始检测框**，
-     * 不是被 maxEdge 钳过的框 —— 钳过的框永远不小于 80%×80%，查不出误判。
+     * 1.3.8 Crop 2.0：
+     *  - 判白阈值改为按四边环带纸色自适应（见 [paperThreshold]）；
+     *  - 标准档先剔除 8 邻域孤立噪点，再零容忍扫描；
+     *  - 取消单边 10%/20% 固定上限，改为**双轴内容占比**护栏：
+     *    内容框在宽、高两个方向都必须占到 [minContent]，否则整页不裁。
+     *    允许左右/上下不对称（左 30% 右 0 的白边也能一次裁掉）。
      *
      * [code] 会落盘到 Prefs，**改名等于重置用户设置**，不要随手改。
      */
     enum class CropLevel(
         val code: String,
-        /** 单边最多裁掉该轴的比例 */
-        val maxEdge: Float
+        /** 内容框在宽、高两个轴上至少各自占到的比例（双轴独立判断） */
+        val minContent: Float,
+        /** 是否剔除孤立噪点（8 邻域内没有第二个暗像素才算噪点） */
+        val despeckle: Boolean
     ) {
         /** 关：完全不裁。1.3.5 起的默认档 —— 整页完整优先于省一点白边 */
-        OFF("off", 0f),
-        /** 保守：零容忍判白 + 单边最多 10% */
-        CONSERVATIVE("conservative", 0.10f),
-        /** 标准：零容忍判白 + 单边最多 20% */
-        STANDARD("standard", 0.20f);
+        OFF("off", 1f, false),
+        /** 保守：零容忍判白，不剔除脏点；内容框双轴 ≥50% */
+        CONSERVATIVE("conservative", 0.50f, false),
+        /** 标准：剔除孤立脏点后零容忍；内容框双轴 ≥35% */
+        STANDARD("standard", 0.35f, true);
 
         companion object {
             /** 未知值一律回落到 [OFF]：认不出来就别裁，绝不可能吃掉画面 */
@@ -155,18 +157,103 @@ object PixelMath {
     }
 
     /**
+     * 从四边环带估纸色，返回判白阈值（1.3.8 Crop 2.0）。
+     *
+     * 取四边各 2% 宽的环带，统计 luma 的 **p90** 作为纸色 `P`：
+     *  - `P < 235`（夜景、满版暗页）→ 自适应不可信，退回固定 [PAPER_LUMA]；
+     *  - 否则 `T = clamp(P - 8, 232, 250)`。
+     *
+     * 纸色 245 的扫描件用 237 判白，白边能裁；满 bleed 页环带仍接近 255，
+     * `T≈247`，深色画面照样是「墨」，不会把内容当白边。
+     */
+    fun paperThreshold(w: Int, h: Int, argb: IntArray): Int {
+        if (w <= 0 || h <= 0 || argb.size < w * h) return PAPER_LUMA
+        val bx = maxOf(1, (w * PAPER_RING).toInt())
+        val by = maxOf(1, (h * PAPER_RING).toInt())
+
+        val hist = IntArray(256)
+        var n = 0
+        for (y in 0 until h) {
+            val rowInBand = y < by || y >= h - by
+            val base = y * w
+            for (x in 0 until w) {
+                if (!rowInBand && x >= bx && x < w - bx) continue
+                hist[luma(argb[base + x])]++
+                n++
+            }
+        }
+        if (n <= 0) return PAPER_LUMA
+
+        val target = (n * 0.90f).toInt().coerceAtLeast(1)
+        var acc = 0
+        var p90 = 255
+        for (v in 0..255) {
+            acc += hist[v]
+            if (acc >= target) {
+                p90 = v
+                break
+            }
+        }
+        if (p90 < PAPER_FLOOR) return PAPER_LUMA
+        return (p90 - PAPER_BIAS).coerceIn(PAPER_MIN, PAPER_LUMA)
+    }
+
+    /**
+     * 标准档的孤立点剔除：暗像素若 8 邻域内没有第二个暗像素，视为 JPEG 盐噪点。
+     *
+     * 只删「孤立 1px」，不碰任何成型笔画：
+     *  - 1px 横线/竖线/斜线：相邻像素也是暗的，保留；
+     *  - 3px 线稿、网点：成片相连，保留；
+     *  - 白边上的一颗脏点：8 邻域全白，删除，扫描可以继续往里走。
+     */
+    private fun inkMask(argb: IntArray, w: Int, h: Int, threshold: Int): BooleanArray {
+        val dark = BooleanArray(w * h)
+        for (i in 0 until w * h) if (luma(argb[i]) < threshold) dark[i] = true
+
+        val ink = BooleanArray(w * h)
+        for (y in 0 until h) {
+            val base = y * w
+            for (x in 0 until w) {
+                val i = base + x
+                if (!dark[i]) continue
+                var joined = false
+                var dy = -1
+                while (dy <= 1 && !joined) {
+                    val yy = y + dy
+                    if (yy in 0 until h) {
+                        var dx = -1
+                        while (dx <= 1) {
+                            if (dx != 0 || dy != 0) {
+                                val xx = x + dx
+                                if (xx in 0 until w && dark[yy * w + xx]) {
+                                    joined = true
+                                    break
+                                }
+                            }
+                            dx++
+                        }
+                    }
+                    dy++
+                }
+                ink[i] = joined
+            }
+        }
+        return ink
+    }
+
+    /**
      * 在 w×h 的 ARGB 像素里找可以裁掉的白边，返回 [left, top, right, bottom]（右/下为开区间）。
      *
      * 返回 null 的情况（都不该裁）：
      *  1. 档位是 [CropLevel.OFF]；
      *  2. 整页纯白（判不出来）；
      *  3. 四边都没裁掉 2% 以上（裁了没意义，还多一次拷贝）；
-     *  4. 检测出的内容框在任一轴上都不到 [MIN_CONTENT]（多半是白边上的脏点/纸纹，
-     *     真裁下去会把脏点放大成整屏）；
+     *  4. 内容框在宽或高任一轴上不足 [CropLevel.minContent]（多半是白边上的
+     *     脏点/纸纹，真裁下去会把脏点放大成整屏）；
      *  5. 参数非法。
      *
-     * 判白是**零容忍**的：某行/列里只要有一个像素暗于 [threshold]，它就不算白边，
-     * 这条边的扫描立即停止。这样细线稿、浅灰网点、气泡边框都不可能被跨过。
+     * 判白阈值由 [paperThreshold] 逐页估算；标准档先经 [inkMask] 剔除孤立噪点，
+     * 之后仍是**零容忍**：某行/列里只要有一个「墨」像素，这条边立即停住。
      *
      * @param margin 判定后向外扩的像素，避免把贴边的描边切掉
      */
@@ -174,42 +261,36 @@ object PixelMath {
         w: Int,
         h: Int,
         argb: IntArray,
-        threshold: Int = PAPER_LUMA,
         margin: Int = 1,
         level: CropLevel = CropLevel.CONSERVATIVE
     ): IntArray? {
         if (level == CropLevel.OFF) return null
         if (w <= 0 || h <= 0 || argb.size < w * h) return null
 
+        val threshold = paperThreshold(w, h, argb)
+        val ink = if (level.despeckle) inkMask(argb, w, h, threshold) else null
+
         // 逐边向内扫描：全白的行/列直接跳过，碰到第一条含任何墨色的行/列就停。
         // 绝不越过它继续找内容 —— 越过去就是 1.3.4 吃掉浅色线稿的根因。
         var top = 0
-        while (top < h && rowBlank(argb, top * w, w, threshold)) top++
+        while (top < h && rowBlank(argb, ink, top * w, w, threshold)) top++
         if (top >= h) return null          // 整页都是白边
 
         var bottom = h - 1
-        while (bottom > top && rowBlank(argb, bottom * w, w, threshold)) bottom--
+        while (bottom > top && rowBlank(argb, ink, bottom * w, w, threshold)) bottom--
 
         var left = 0
-        while (left < w && colBlank(argb, left, w, h, threshold)) left++
+        while (left < w && colBlank(argb, ink, left, w, h, threshold)) left++
         if (left >= w) return null
 
         var right = w - 1
-        while (right > left && colBlank(argb, right, w, h, threshold)) right--
+        while (right > left && colBlank(argb, ink, right, w, h, threshold)) right--
 
-        // 误判护栏：内容框太窄或太矮，说明扫描停在脏点/纸纹上，不是真的内容区。
-        // 必须用**钳制前**的框来判断 —— maxEdge 钳过的框永远 ≥80%×80%，查不出来。
+        // 双轴内容占比护栏：内容框太窄或太矮，说明扫描停在脏点/纸纹上，不是真的
+        // 内容区。允许左右/上下不对称，但两个轴都必须够大。
         val rawW = right - left + 1
         val rawH = bottom - top + 1
-        if (rawW < w * MIN_CONTENT || rawH < h * MIN_CONTENT) return null
-
-        // 单边上限：任何一边都不许裁掉超过该轴 maxEdge，防止把浅色出血页裁成一张窄条
-        val maxCutX = (w * level.maxEdge).toInt()
-        val maxCutY = (h * level.maxEdge).toInt()
-        left = left.coerceAtMost(maxCutX)
-        top = top.coerceAtMost(maxCutY)
-        right = right.coerceAtLeast(w - 1 - maxCutX)
-        bottom = bottom.coerceAtLeast(h - 1 - maxCutY)
+        if (rawW < w * level.minContent || rawH < h * level.minContent) return null
 
         val l = (left - margin).coerceAtLeast(0)
         val t = (top - margin).coerceAtLeast(0)
@@ -224,24 +305,106 @@ object PixelMath {
         return intArrayOf(l, t, r, b)
     }
 
-    /** 从 offset 开始的 len 个像素**全部**是纸白才算白边（零容忍） */
-    private fun rowBlank(px: IntArray, offset: Int, len: Int, threshold: Int): Boolean {
+    /**
+     * 从 offset 开始的 len 个像素**全部**是纸白才算白边（零容忍）。
+     * [ink] 非空时按标准档剔除孤立点后的墨迹掩码判断。
+     */
+    private fun rowBlank(
+        px: IntArray,
+        ink: BooleanArray?,
+        offset: Int,
+        len: Int,
+        threshold: Int
+    ): Boolean {
         for (i in 0 until len) {
-            if (luma(px[offset + i]) < threshold) return false
+            val idx = offset + i
+            val dark = if (ink != null) ink[idx] else luma(px[idx]) < threshold
+            if (dark) return false
         }
         return true
     }
 
     /** 第 x 列（w 个像素一行的跨度）里**全部**是纸白才算白边（零容忍） */
-    private fun colBlank(px: IntArray, x: Int, w: Int, h: Int, threshold: Int): Boolean {
+    private fun colBlank(
+        px: IntArray,
+        ink: BooleanArray?,
+        x: Int,
+        w: Int,
+        h: Int,
+        threshold: Int
+    ): Boolean {
         var i = x
         var y = 0
         while (y < h) {
-            if (luma(px[i]) < threshold) return false
+            val dark = if (ink != null) ink[i] else luma(px[i]) < threshold
+            if (dark) return false
             i += w
             y++
         }
         return true
+    }
+
+    /**
+     * 横向白沟（gutter）：整行全是纸白的连续行带，返回每个行带的中心行号。
+     *
+     * 1.3.8 的适应宽度分页用它做段边界吸附：漫画面板之间几乎总有一条横向白沟，
+     * 段边界落在沟中心就不会把任何面板拦腰切。判白与 [contentRect] 同判据
+     * （零容忍，[PAPER_LUMA]），速度线/网点页只要有一像素墨色就不算沟。
+     *
+     * @param minBand 行带最少连续行数（调用方传 dp(6)）：1~2px 的纸白缝可能是
+     *                面板边框的高光，不是沟，吸附上去等于贴着边框切。
+     */
+    fun gutterBands(
+        w: Int,
+        h: Int,
+        argb: IntArray,
+        minBand: Int,
+        threshold: Int = PAPER_LUMA
+    ): IntArray {
+        if (w <= 0 || h <= 0 || argb.size < w * h || minBand <= 0) return IntArray(0)
+        val centers = ArrayList<Int>()
+        var y = 0
+        while (y < h) {
+            if (!rowBlank(argb, null, y * w, w, threshold)) {
+                y++
+                continue
+            }
+            val start = y
+            while (y < h && rowBlank(argb, null, y * w, w, threshold)) y++
+            if (y - start >= minBand) centers.add((start + y - 1) / 2)
+        }
+        return centers.toIntArray()
+    }
+
+    /**
+     * 适应宽度分页：把 [bmpH] 高的位图按视口 [boxH] 切成若干段，返回每段起始行
+     * （绝对坐标，即 panOffsetY 的取值）。不溢出时恒为 [0]（单段，语义同 1.3.7）。
+     *
+     * 段边界优先吸附白沟：在 [start + boxH/2, start + boxH] 窗口内取**最接近
+     * start + boxH** 的沟中心（窗口下限保证每段至少半屏，不会切出碎段）；
+     * 窗口内没有沟就等分兜底。末段起始恒为 bmpH - boxH，保证页底一定在某段里
+     * 完整露出 —— 「画面完整显示」是这条函数的硬不变量。
+     *
+     * 相邻段允许重叠（吸附点早于等分点时），重叠区是白沟，观感无代价；
+     * 但绝不允许留缝：next <= start + boxH 恒成立，故并集覆盖整页。
+     */
+    fun segmentStarts(bmpH: Int, boxH: Int, gutters: IntArray): IntArray {
+        if (boxH <= 0 || bmpH <= boxH) return intArrayOf(0)
+        val panMax = bmpH - boxH
+        val starts = ArrayList<Int>()
+        starts.add(0)
+        var start = 0
+        while (start < panMax) {
+            val ideal = (start + boxH).coerceAtMost(panMax)
+            val lo = start + boxH / 2
+            var best = -1
+            for (g in gutters) if (g in lo..ideal && g > best) best = g
+            val next = if (best >= 0) best else ideal
+            if (next <= start) break   // 护栏：沟中心不可能早于窗口下限，双保险
+            starts.add(next)
+            start = next
+        }
+        return starts.toIntArray()
     }
 
     /**

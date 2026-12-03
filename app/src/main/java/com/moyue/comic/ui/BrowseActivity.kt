@@ -2,6 +2,7 @@ package com.moyue.comic.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -244,6 +245,13 @@ class BrowseActivity : AppCompatActivity() {
             root.orientation = LinearLayout.HORIZONTAL
             root.gravity = Gravity.CENTER_VERTICAL
             root.setPadding(ctx.dp(16), ctx.dp(14), ctx.dp(16), ctx.dp(14))
+            // RecyclerView 给 item 的默认 LayoutParams 是 WRAP_CONTENT：
+            // 行根只有内容宽，下面 col 的 weight=1 分不到任何剩余空间，
+            // 「进入/打开」chip 就会紧跟在文件名后面、每行参差。
+            // 必须显式声明 MATCH_PARENT，weight 才有意义。
+            root.layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
 
             val icon = ctx.mkText("", 16f, false, INK)
             val col = LinearLayout(ctx)
@@ -251,6 +259,7 @@ class BrowseActivity : AppCompatActivity() {
             col.setPadding(ctx.dp(12), 0, ctx.dp(10), 0)
             val name = ctx.mkText("", 15f, false, INK)
             name.maxLines = 1
+            name.ellipsize = TextUtils.TruncateAt.END
             val sub = ctx.mkText("", 11f, false, INK2)
             col.addView(name)
             col.addView(sub)

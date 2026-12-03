@@ -79,6 +79,7 @@
 
     <!-- 阅读器 -->
     <string name="reader_page">第 %1$d / %2$d 页</string>
+    <string name="reader_page_seg">第 %1$d / %2$d 页 · %3$d/%4$d</string>
     <string name="reader_solid_hint">固实压缩包，正在重新定位（约 3–8 秒）</string>
     <string name="reader_stream_hint">按需解码：仅加载当前页与后 2 页</string>
     <string name="reader_menu_jump">跳页</string>
@@ -207,11 +208,11 @@
     <string name="settings_contrast_medium">中度</string>
     <string name="settings_contrast_strong">强</string>
     <string name="settings_fit">页面适配</string>
-    <string name="settings_fit_desc">「整页」一屏看全一页；「适应宽度」把画面放大到铺满屏宽，多出的部分上下拖动查看。</string>
+    <string name="settings_fit_desc">「整页」一屏看全一页；「适应宽度」把画面放大到铺满屏宽，多出的部分按面板间白沟自动分段：点屏幕下/上段内翻页，也可上下拖动微调。</string>
     <string name="settings_fit_page">整页</string>
     <string name="settings_fit_width">适应宽度</string>
     <string name="settings_autocrop">自动裁白边</string>
-    <string name="settings_autocrop_desc">裁掉每页四周的纯白边。判白只认接近纯白的纸面，任何浅灰线稿都会保留；默认关闭，保证整页完整。</string>
+    <string name="settings_autocrop_desc">裁掉每页四周的白边。按四边纸色自动判白，只认接近纸面的颜色，任何浅灰线稿都会保留；标准档还会剔除白边上的孤立脏点。默认关闭，保证整页完整。</string>
     <string name="settings_crop_off">关闭</string>
     <string name="settings_crop_conservative">保守</string>
     <string name="settings_crop_standard">标准</string>

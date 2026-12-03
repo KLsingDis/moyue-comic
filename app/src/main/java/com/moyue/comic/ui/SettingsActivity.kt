@@ -98,7 +98,7 @@ class SettingsActivity : AppCompatActivity() {
                 val on = tag == activeLang
                 val c = mkText(label, 12f, on, if (on) PAPER else INK)
                 c.gravity = Gravity.CENTER
-                c.setPadding(dp(4), dp(8), dp(4), dp(8))
+                c.setPadding(dp(4), dp(10), dp(4), dp(10))
                 c.setBackgroundColor(if (on) INK else CHIP)
                 c.setOnClickListener {
                     if (tag != activeLang) {
@@ -141,7 +141,7 @@ class SettingsActivity : AppCompatActivity() {
         )) {
             val c = mkText(label, 13f, key == cur, if (key == cur) PAPER else INK)
             c.gravity = Gravity.CENTER
-            c.setPadding(0, dp(8), 0, dp(8))
+            c.setPadding(0, dp(10), 0, dp(10))
             c.setBackgroundColor(if (key == cur) INK else CHIP)
             c.setOnClickListener {
                 Prefs.setThreshold(this, key)
@@ -180,7 +180,10 @@ class SettingsActivity : AppCompatActivity() {
 
         val btnRow = LinearLayout(this)
         btnRow.orientation = LinearLayout.HORIZONTAL
-        val bSaf = mkButton(getString(com.moyue.comic.R.string.settings_btn_saf), false) { pickSafTree() }
+        // 主次分明：「授权单目录」是推荐路径（权限更小、所有版本都可用），
+        // 用实心主按钮；「输入路径」是高级/兜底路径，用浅底次按钮。
+        // 旧版两个都是浅底，用户看不出该点哪个，往往先点了需要系统设置的「输入路径」。
+        val bSaf = mkButton(getString(com.moyue.comic.R.string.settings_btn_saf), true) { pickSafTree() }
         btnRow.addView(bSaf, LinearLayout.LayoutParams(0, dp(42), 1f))
         val bEdit = mkButton(getString(com.moyue.comic.R.string.settings_btn_path), false) { showRootDialog() }
         btnRow.addView(bEdit, LinearLayout.LayoutParams(0, dp(42), 1f))
@@ -215,7 +218,7 @@ class SettingsActivity : AppCompatActivity() {
             val on = key == curRefresh
             val c = mkText(EinkRefresh.modeLabel(this, key), 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
-            c.setPadding(0, dp(8), 0, dp(8))
+            c.setPadding(0, dp(10), 0, dp(10))
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 Prefs.setRefreshMode(this, key)
@@ -262,7 +265,7 @@ class SettingsActivity : AppCompatActivity() {
                 "$pct%"
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
-            c.setPadding(0, dp(8), 0, dp(8))
+            c.setPadding(0, dp(10), 0, dp(10))
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (pct == curPct) return@setOnClickListener
@@ -300,7 +303,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
-            c.setPadding(0, dp(8), 0, dp(8))
+            c.setPadding(0, dp(10), 0, dp(10))
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (lvl == curContrast) return@setOnClickListener
@@ -333,7 +336,7 @@ class SettingsActivity : AppCompatActivity() {
                 getString(com.moyue.comic.R.string.settings_fit_page)
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
-            c.setPadding(0, dp(8), 0, dp(8))
+            c.setPadding(0, dp(10), 0, dp(10))
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (mode == curFit) return@setOnClickListener
@@ -367,7 +370,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
-            c.setPadding(0, dp(8), 0, dp(8))
+            c.setPadding(0, dp(10), 0, dp(10))
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (lvl == curCrop) return@setOnClickListener
@@ -401,7 +404,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
-            c.setPadding(0, dp(8), 0, dp(8))
+            c.setPadding(0, dp(10), 0, dp(10))
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (lvl == curSharpen) return@setOnClickListener

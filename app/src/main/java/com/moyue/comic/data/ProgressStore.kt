@@ -52,14 +52,25 @@ object ProgressStore {
         return WorkProgress(
             pageIndex = o.optInt("p", 0),
             totalPages = o.optInt("t", 0),
-            updatedAt = o.optLong("u", 0L)
+            updatedAt = o.optLong("u", 0L),
+            segIndex = o.optInt("s", 0)
         )
     }
 
-    fun setWork(c: Context, pkg: String, seriesId: String, pageIndex: Int, total: Int, sync: Boolean = false) {
+    fun setWork(
+        c: Context,
+        pkg: String,
+        seriesId: String,
+        pageIndex: Int,
+        total: Int,
+        segIndex: Int = 0,
+        sync: Boolean = false
+    ) {
         val o = JSONObject()
         o.put("p", pageIndex)
         o.put("t", total)
+        // 「s」= 适应宽度分页的段号（0 基）。旧版本没有这个键，读出来是 0。
+        o.put("s", segIndex.coerceAtLeast(0))
         o.put("u", System.currentTimeMillis())
         data(c).put(workKey(pkg, seriesId), o)
         persist(c, sync)

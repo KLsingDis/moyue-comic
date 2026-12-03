@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -49,6 +50,8 @@ class ReaderActivity : AppCompatActivity() {
     private lateinit var hint: TextView
     private lateinit var topBar: LinearLayout
     private lateinit var topDivider: View
+    private lateinit var zones: LinearLayout
+    private lateinit var segArrow: TextView
 
     private var source: PageSource? = null
     private var lastSave = 0L
@@ -77,6 +80,19 @@ class ReaderActivity : AppCompatActivity() {
     private var panTouchX = 0f
     private var panStartOffset = 0
     private var panned = false
+
+    /** 适应宽度分页（1.3.8）：每段起始行 = panOffsetY 的取值；不溢出时恒 [0] 单段 */
+    private var segStarts = intArrayOf(0)
+    private var segIndex = 0
+
+    /**
+     * 上次退出时停在哪一段（0 基）。只在「恢复到上次进度」这条路径上设置，
+     * 首次渲染该页时消费掉；翻页 / 跳页一律回到第 1 段。
+     */
+    private var restoreSeg = -1
+
+    /** 点击区当前朝向：有段 = 竖三段（上/中/下），无段 = 横三段（左/中/右） */
+    private var zonesVertical = false
 
     private var sessionStart = 0L
     private var flips = 0
@@ -110,6 +126,8 @@ class ReaderActivity : AppCompatActivity() {
         ProgressStore.getWork(this, series.packageId, series.seriesId)?.let { p ->
             if (intent.getIntExtra("startIndex", -1) < 0 && p.hasProgress) {
                 index = (p.pageIndex - 1).coerceIn(0, total - 1)
+                // 段号只在恢复同一页时有意义；显式跳页（书签/长按菜单）从页首开始
+                restoreSeg = p.segIndex
             }
         }
 
@@ -217,14 +235,34 @@ class ReaderActivity : AppCompatActivity() {
 
         // 标题用近黑而不是 #555：13sp 在 212PPI 上只有 17px 高，#555 的笔画
         // 与纸白对比度不足，墨水屏「一淡就糊成一片灰」。字号 +1sp 让笔画更实。
+        // 长书名必须省略在末尾（END）：不加 ellipsize 时默认是把整段文字
+        // 交给 `maxLines=1` 硬裁，末字会被切掉半个，看起来像渲染坏了。
         val title = mkText(displaySeriesTitle(series.title), 14f, false, INK)
         title.maxLines = 1
+        title.ellipsize = TextUtils.TruncateAt.END
         val titleLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         titleLp.marginStart = dp(8)
         topBar.addView(title, titleLp)
 
-        indicator = mkText("", 12f, false, INK)
+        // 页码 13sp：212PPI 上 12sp ≈ 15.9px，墨迹只有 1~2px；13sp 让
+        // 「第 123 / 223 页」在手臂距离外也能一眼读出来，仍比标题小。
+        indicator = mkText("", 13f, false, INK)
         topBar.addView(indicator)
+
+        // 段指示箭头：静态、不闪不转圈（墨水屏守则）。仅段数 >1 时可见：
+        // ▼ = 下方还有段，▲ = 已在末段（点上段回看）。
+        //
+        // 1.3.8 从图片区底部移到顶栏页码后面：压在画面底部会盖住最后一行字，
+        // 而它本来就是「说明还有下一段」的提示，放在页码旁边语义更直接。
+        segArrow = mkText("▼", 12f, false, INK2)
+        segArrow.setPadding(dp(6), dp(2), dp(6), dp(2))
+        segArrow.setBackgroundColor(CHIP)
+        segArrow.visibility = View.INVISIBLE
+        val lpArrow = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lpArrow.marginStart = dp(6)
+        topBar.addView(segArrow, lpArrow)
 
         column.addView(topBar, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -251,11 +289,13 @@ class ReaderActivity : AppCompatActivity() {
         // 三段点击区：左翻页 / 中央切换栏 / 右翻页
         // 用 OnTouchListener 而不是 OnClickListener：适应宽度模式下这里还要接管上下拖动，
         // 手势与点击必须在同一处决策，否则拖动会被当成翻页。
-        val zones = LinearLayout(this)
+        zones = LinearLayout(this)
         zones.orientation = LinearLayout.HORIZONTAL
         val left = View(this); val mid = View(this); val right = View(this)
-        installZone(left) { flip(-1) }
-        installZone(right) { flip(1) }
+        // 点击语义在 tap 时由 zoneTap 决定：有段时上/下 = 上/下一段（首末段直通翻页），
+        // 无段时左/右 = 上/下一页（与 1.3.7 完全一致）。朝向在 updateSegUi 里切换。
+        installZone(left) { zoneTap(-1) }
+        installZone(right) { zoneTap(1) }
         installZone(mid) { toggleBar() }
         zones.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         zones.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
@@ -316,6 +356,65 @@ class ReaderActivity : AppCompatActivity() {
         Analytics.log(this, "page_flip", "index" to index, "total" to total,
             "from" to (index - delta), "fmt" to series.format, "solid" to (source?.solid ?: false))
         render()
+    }
+
+    /**
+     * 三段点击区的点击语义（1.3.8）。
+     *
+     * 有段（适应宽度溢出）：区为竖三段，上 = 上一段、下 = 下一段，
+     * 首/末段再按同方向直通上/下一页；无段：横三段，左/右 = 上/下一页，
+     * 与 1.3.7 完全一致。中央永远是工具栏。
+     */
+    private fun zoneTap(dir: Int) {
+        if (segStarts.size > 1) stepSegment(dir) else flip(dir)
+    }
+
+    /** 段切换 = 同一位图改 matrix 平移，零解码；预取链路不变（仍预取下一页） */
+    private fun stepSegment(dir: Int) {
+        val next = segIndex + dir
+        if (next < 0 || next >= segStarts.size) {
+            flip(dir)
+            return
+        }
+        segIndex = next
+        panOffsetY = segStarts[next]
+        current?.let { applyMatrix(it, pageBox()) }
+        updateSegUi()
+        saveProgress(false)
+        Analytics.log(this, "seg_flip", "index" to index, "seg" to segIndex + 1,
+            "segs" to segStarts.size, "fmt" to series.format)
+    }
+
+    /** 拖动落点属于哪段：取起始行 <= 当前偏移的最后一段 */
+    private fun segmentAt(offset: Int): Int {
+        var i = segStarts.size - 1
+        while (i > 0 && segStarts[i] > offset) i--
+        return i
+    }
+
+    /**
+     * 页码 + 段号 + 段箭头 + 点击区朝向。
+     * 段号仅段数 >1 时显示：整页模式下指示器与 1.3.7 逐字一致。
+     */
+    private fun updateSegUi() {
+        val n = segStarts.size
+        indicator.text = if (n > 1) getString(
+            com.moyue.comic.R.string.reader_page_seg, index + 1, total, segIndex + 1, n
+        ) else getString(com.moyue.comic.R.string.reader_page, index + 1, total)
+        segArrow.visibility = if (n > 1) View.VISIBLE else View.INVISIBLE
+        segArrow.text = if (segIndex < n - 1) "▼" else "▲"
+        val vertical = n > 1
+        if (vertical != zonesVertical) {
+            zonesVertical = vertical
+            zones.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            for (i in 0 until zones.childCount) {
+                zones.getChildAt(i).layoutParams = if (vertical) {
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                } else {
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                }
+            }
+        }
     }
 
     /**
@@ -436,10 +535,26 @@ class ReaderActivity : AppCompatActivity() {
             // 比值恒为 1，绘制退回 1:1 贴图。
             bmp.setDensity(resources.displayMetrics.densityDpi)
             image.setImageBitmap(bmp)
+            // 适应宽度分页：只有溢出才扫白沟（一次 getPixels，A7 上几毫秒）；
+            // 不溢出恒单段，点击区语义与 1.3.7 完全一致。
+            val overflow = bmp.height - box[1]
+            segStarts = if (overflow > 0) {
+                val px = IntArray(bmp.width * bmp.height)
+                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                PixelMath.segmentStarts(
+                    bmp.height, box[1],
+                    PixelMath.gutterBands(bmp.width, bmp.height, px, dp(6))
+                )
+            } else intArrayOf(0)
+            // 恢复上次退出时停的那一段（只消费一次）；翻页 / 跳页 / 改设置
+            // 一律回到第 1 段 —— 否则翻到下一页还停在中段，用户会以为丢页首。
+            segIndex = if (restoreSeg >= 0) restoreSeg.coerceIn(0, segStarts.size - 1) else 0
+            restoreSeg = -1
+            panOffsetY = segStarts[segIndex]
             applyMatrix(bmp, box)
             applyContrast()
             // 画面就位之后再更新页码，保证「看到哪页 = 显示哪页」
-            indicator.text = getString(com.moyue.comic.R.string.reader_page, index + 1, total)
+            updateSegUi()
             saveProgress(false)
             maybeFullRefresh()
             startPrefetch()
@@ -573,6 +688,15 @@ class ReaderActivity : AppCompatActivity() {
                 android.view.MotionEvent.ACTION_UP -> {
                     cancelHold()
                     if (!panned) onClick()
+                    else if (panMaxY > 0) {
+                        // 拖动是微调：落定后把段号同步到当前偏移所在段。
+                        // 只在 UP 改指示器，拖动过程中不刷文字（墨水屏残影）
+                        val at = segmentAt(panOffsetY)
+                        if (at != segIndex) {
+                            segIndex = at
+                            updateSegUi()
+                        }
+                    }
                     true
                 }
                 android.view.MotionEvent.ACTION_CANCEL -> {
@@ -726,7 +850,12 @@ class ReaderActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         if (!force && now - lastSave < 1000) return
         lastSave = now
-        ProgressStore.setWork(this, series.packageId, series.seriesId, index + 1, total, force)
+        // 段号一起落盘：适应宽度下停在第 2/2 段退出，回来还在第 2/2 段，
+        // 否则用户会以为「刚才看的那半页丢了」。
+        ProgressStore.setWork(
+            this, series.packageId, series.seriesId, index + 1, total,
+            segIndex = segIndex, sync = force
+        )
         source?.pageName(index)?.takeIf { it.isNotEmpty() }?.let {
             ProgressStore.markEntryRead(this, series.packageId, it, force)
         }

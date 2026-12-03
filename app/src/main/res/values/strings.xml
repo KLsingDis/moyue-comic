@@ -79,6 +79,7 @@
 
     <!-- Reader -->
     <string name="reader_page">Page %1$d / %2$d</string>
+    <string name="reader_page_seg">Page %1$d / %2$d · %3$d/%4$d</string>
     <string name="reader_solid_hint">Solid archive: seeking may take 3–8 seconds</string>
     <string name="reader_stream_hint">On-demand decoding: loads current page and next 2 pages</string>
     <string name="reader_menu_jump">Jump to Page</string>
@@ -207,11 +208,11 @@
     <string name="settings_contrast_medium">Medium</string>
     <string name="settings_contrast_strong">Strong</string>
     <string name="settings_fit">Page Fit</string>
-    <string name="settings_fit_desc">Whole page keeps the full panel in view. Fit width enlarges the artwork until it fills the screen width; drag up and down to read the rest.</string>
+    <string name="settings_fit_desc">Whole page keeps the full panel in view. Fit width enlarges the artwork until it fills the screen width; the overflow is split into segments at the white gutters between panels — tap the bottom/top of the screen to step through them, or drag to fine-tune.</string>
     <string name="settings_fit_page">Whole page</string>
     <string name="settings_fit_width">Fit width</string>
     <string name="settings_autocrop">Auto Crop Margins</string>
-    <string name="settings_autocrop_desc">Crops only the pure-white border around each page. Any off-white or light line art stops the scan; off by default so the whole page is always shown.</string>
+    <string name="settings_autocrop_desc">Crops the blank border around each page. Paper colour is sampled per page, so only borders as light as the paper itself are removed and faint line art always stops the scan; the Standard level also ignores isolated dust specks. Off by default so the whole page is always shown.</string>
     <string name="settings_crop_off">Off</string>
     <string name="settings_crop_conservative">Conservative</string>
     <string name="settings_crop_standard">Standard</string>

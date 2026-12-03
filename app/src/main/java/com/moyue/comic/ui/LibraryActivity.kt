@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -501,9 +502,13 @@ class LibraryActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(196)
             ))
 
-            val sub = ctx.mkText("", 11f, false, INK2)
+            // 网格副标题 11sp → 12sp：书架是全局最常看的一屏，11sp 在 212PPI
+            // 上只有约 15px 高，「12 页 · 58%」这种数字容易被墨水屏吃掉笔画。
+            // 加 ellipsize END，长副标题省略在末尾而不是硬切半个字。
+            val sub = ctx.mkText("", 12f, false, INK2)
             sub.setPadding(ctx.dp(2), ctx.dp(5), ctx.dp(2), 0)
             sub.maxLines = 1
+            sub.ellipsize = TextUtils.TruncateAt.END
             root.addView(sub)
             return VH(root, cover, sub, null)
         }
@@ -513,6 +518,11 @@ class LibraryActivity : AppCompatActivity() {
             root.orientation = LinearLayout.HORIZONTAL
             root.gravity = Gravity.CENTER_VERTICAL
             root.setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(8))
+            // 同 BrowseActivity：RecyclerView item 默认 WRAP_CONTENT，行根必须占满
+            // 整行宽度，否则点击热区只有文字那么宽，右侧一大片点了没反应。
+            root.layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
 
             val cover = CoverView(ctx)
             root.addView(cover, LinearLayout.LayoutParams(ctx.dp(56), ctx.dp(76)))
@@ -523,6 +533,7 @@ class LibraryActivity : AppCompatActivity() {
 
             val title = ctx.mkText("", 15f, true, INK)
             title.maxLines = 1
+            title.ellipsize = TextUtils.TruncateAt.END
             val sub = ctx.mkText("", 12f, false, INK2)
             sub.setPadding(0, ctx.dp(4), 0, 0)
 

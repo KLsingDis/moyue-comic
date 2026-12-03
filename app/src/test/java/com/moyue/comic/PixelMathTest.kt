@@ -221,16 +221,19 @@ class PixelMathTest {
     }
 
     @Test
-    fun cropLevel_standardCutsMoreThanConservative() {
-        // 左边 20% 是白边：保守档单边最多 10%，标准档 20% → 标准档裁得更多
+    fun cropLevel_standardRemovesIsolatedDust_conservativeKeepsIt() {
+        // 内容左侧 20% 是白边，白边正中有一颗 1px 脏点：
+        //  - 保守档零容忍，停在脏点上（少裁一点，安全）；
+        //  - 标准档 8 邻域剔除该点，一直裁到真正的黑色内容。
         val w = 200; val h = 100
-        val px = IntArray(w * h) { 0xFFFFFFFF.toInt() }
-        for (y in 0 until h) for (x in 40 until w) px[y * w + x] = 0xFF000000.toInt()
+        val px = IntArray(w * h) { argb(255) }
+        for (y in 0 until h) for (x in 40 until w) px[y * w + x] = argb(0)
+        px[50 * w + 10] = argb(0)
 
         val cons = PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.CONSERVATIVE)!!
         val std = PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.STANDARD)!!
-        assertEquals("保守档受 10% 单边上限约束", 20, cons[0])
-        assertEquals("标准档可以裁到真正的白边", 40, std[0])
+        assertEquals("保守档零容忍，停在脏点列", 10, cons[0])
+        assertEquals("标准档剔除孤立脏点，裁到内容", 40, std[0])
         assertTrue("标准档应裁得更多", std[0] > cons[0])
     }
 
@@ -296,16 +299,46 @@ class PixelMathTest {
     }
 
     @Test
-    fun contentRect_greyPaper_withWhiteMargin_cropsOnlyWhitePart() {
-        // 纸面本身 240（< 250）不算白：只有真正接近纯白的 20px 页眉会被裁，
-        // 裁到 240 的纸面就停 —— 纸面偏灰的扫描件最多只裁掉纯白部分。
+    fun contentRect_greyPaper_cropsToInk() {
+        // 纸面本身 240（1.3.5 的固定 250 判不出来）：Crop 2.0 取环带 p90=240，
+        // 阈值 T=232，纸面重新变成「白边」，一直裁到真正的黑色内容。
+        // 这就是 235~248 灰纸扫描件在本轮能裁掉白边的原因。
         val w = 200; val h = 300
         val px = IntArray(w * h) { 0xFFF0F0F0.toInt() }        // 纸面 240
-        for (y in 0 until 20) for (x in 0 until w) px[y * w + x] = 0xFFFFFFFF.toInt()
         for (y in 120 until 280) for (x in 20 until 180) px[y * w + x] = 0xFF000000.toInt()
 
         val r = PixelMath.contentRect(w, h, px, margin = 0)!!
-        assertEquals("只裁纯白的页眉", 20, r[1])
+        assertEquals(listOf(20, 120, 180, 280), r.toList())
+    }
+
+    @Test
+    fun contentRect_greyPaperWithBrightBorder_onlyCropsTheWhiteBorder() {
+        // 灰纸页外圈还有一圈纯白 JPEG 边：环带 p90 被这圈白顶到 255，
+        // T=247 > 纸色 240 → 纸面本身被当成「墨」，只裁得掉那圈纯白。
+        // 这是**安全**的失败方向：宁可留着灰纸边，也不会把灰纸当白边越过。
+        val w = 200; val h = 300
+        val px = IntArray(w * h) { 0xFFF0F0F0.toInt() }
+        for (y in 0 until 20) for (x in 0 until w) px[y * w + x] = 0xFFFFFFFF.toInt()
+        for (y in 120 until 280) for (x in 20 until 180) px[y * w + x] = 0xFF000000.toInt()
+
+        assertEquals(247, PixelMath.paperThreshold(w, h, px))
+        val r = PixelMath.contentRect(w, h, px, margin = 0)!!
+        assertEquals("只裁纯白边，灰纸与内容全保留", listOf(0, 20, 200, 300), r.toList())
+    }
+
+    @Test
+    fun paperThreshold_adaptsToPaperColour() {
+        fun uniform(v: Int) = IntArray(200 * 300) { argb(v) }
+        assertEquals("纯白纸留 8 级余量", 247, PixelMath.paperThreshold(200, 300, uniform(255)))
+        assertEquals("灰纸按实际纸色判白", 237, PixelMath.paperThreshold(200, 300, uniform(245)))
+        assertEquals(
+            "纸色低于 235 时自适应不可信，退回固定 250",
+            250, PixelMath.paperThreshold(200, 300, uniform(230))
+        )
+        assertEquals(
+            "全黑页也退回固定阈值",
+            250, PixelMath.paperThreshold(200, 300, uniform(0))
+        )
     }
 
     @Test
@@ -318,17 +351,136 @@ class PixelMathTest {
         for (x in 20 until 180) px[259 * w + x] = 0xFFC8C8C8.toInt()   // 200 < 236 → 非白
 
         val r = PixelMath.contentRect(w, h, px, margin = 0)!!
-        // 下边界在 260（灰色行之后）。单边上限 10% 会把下边界放宽到 269 ——
-        // 这是"最多裁 10%"的副作用（宁可少裁）。关键是灰色行 259 必须在框内。
+        // 灰色行 259 之后才是页底白边；1.3.8 取消了单边 10% 上限，
+        // 下边界应正好落在 260，灰色行必须完整留在框内。
         assertTrue("浅灰内容行必须留在框内", r[3] >= 260)
     }
 
     @Test
     fun contentRect_greyPaper_neverTreatedAsBlank() {
-        // 整页 240 的浅灰纸面：一个像素都不算纸白 → 四边都不裁 → 返回 null。
-        // 这正是「纸面偏灰的扫描件宁可留白边」的行为，也是 1.3.5 的默认方向。
+        // 整页 240 的均匀浅灰纸面：一个内容像素都没有 → 整页都是白边，
+        // 判不出内容框 → 返回 null（不能裁成 0×0）。
         val px = IntArray(200 * 300) { 0xFFF0F0F0.toInt() }
         assertNull(PixelMath.contentRect(200, 300, px))
+    }
+
+    // ---------------- Crop 2.0 验收（1.3.8） ----------------
+
+    /** 四边按比例留白，内容居中的合成页 */
+    private fun pageWithMargins(w: Int, h: Int, mx: Int, my: Int): IntArray {
+        val px = IntArray(w * h) { argb(255) }
+        for (y in my until h - my) for (x in mx until w - mx) px[y * w + x] = argb(0)
+        return px
+    }
+
+    @Test
+    fun contentRect_narrowMargins_areExact() {
+        // 1.5% / 3% / 10% 白边：两个档位都应裁到内容缘，不许受固定比例上限影响
+        val w = 200; val h = 300
+        for (mx in intArrayOf(3, 6, 20)) {
+            val my = (h * mx / w).coerceAtLeast(1)
+            val px = pageWithMargins(w, h, mx, my)
+            for (level in arrayOf(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.STANDARD)) {
+                val r = PixelMath.contentRect(w, h, px, margin = 0, level = level)!!
+                assertEquals("mx=$mx level=$level 左缘", mx, r[0])
+                assertEquals("mx=$mx level=$level 上缘", my, r[1])
+                assertEquals("mx=$mx level=$level 右缘", w - mx, r[2])
+                assertEquals("mx=$mx level=$level 下缘", h - my, r[3])
+            }
+        }
+    }
+
+    @Test
+    fun contentRect_thirtyPercentMargins_standardCrops_conservativeRefuses() {
+        // 四边各 30%：内容只剩 40%。标准档护栏 35% 通过；保守档 50% 拒绝
+        // （宁可保留白边，也不把不确定的页面裁成一小块）。
+        val w = 200; val h = 300
+        val px = pageWithMargins(w, h, 60, 90)
+        assertNull(
+            "保守档 50% 护栏应拒绝",
+            PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.CONSERVATIVE)
+        )
+        val std = PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.STANDARD)!!
+        assertEquals(listOf(60, 90, 140, 210), std.toList())
+    }
+
+    @Test
+    fun contentRect_asymmetricMargin_cropsOnlyWhiteSide() {
+        // 只有左边 30% 是白边，其余三边内容贴边：只裁左，右/上/下不动。
+        val w = 200; val h = 100
+        val px = IntArray(w * h) { argb(255) }
+        for (y in 0 until h) for (x in 60 until w) px[y * w + x] = argb(0)
+
+        val r = PixelMath.contentRect(w, h, px, margin = 0)!!
+        assertEquals(listOf(60, 0, 200, 100), r.toList())
+    }
+
+    @Test
+    fun contentRect_thinLineNearEdge_isNeverCrossed() {
+        // 白边里一条 3px 竖线（内容在 x=40）：两个档位都必须停在线上。
+        // 3px 宽 → 每个像素都有相连邻居，不能被当成孤立点剔除。
+        val w = 200; val h = 100
+        val px = IntArray(w * h) { argb(255) }
+        for (y in 0 until h) for (x in 40 until w) px[y * w + x] = argb(0)
+        for (y in 0 until h) for (x in 20 until 23) px[y * w + x] = argb(60)
+
+        for (level in arrayOf(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.STANDARD)) {
+            val r = PixelMath.contentRect(w, h, px, margin = 0, level = level)!!
+            assertEquals("level=$level 不能越过 3px 线", 20, r[0])
+        }
+    }
+
+    @Test
+    fun contentRect_twoByTwoBlob_isTreatedAsInk() {
+        // 2×2 成片小墨团（扫描件上最常见的灰尘/墨渍尺度，也是缩略图抗锯齿后
+        // 1px 灰尘的样子）：每个像素都有相连邻居，标准档**不能**删它。
+        //
+        // 真机取证（zz_crop P4，2×2 灰尘）：标准档与保守档一样停在 x=20。
+        // 这是安全侧 —— 删成片小团的下一步就是删标点、删网点，宁可少裁。
+        val w = 200; val h = 300
+        val px = IntArray(w * h) { argb(255) }
+        for (y in 30 until 270) for (x in 40 until 190) px[y * w + x] = argb(0)
+        for (y in 150 until 152) for (x in 20 until 22) px[y * w + x] = argb(0)
+
+        for (level in arrayOf(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.STANDARD)) {
+            val r = PixelMath.contentRect(w, h, px, margin = 0, level = level)!!
+            assertEquals("level=$level 不能越过 2×2 成片墨团", 20, r[0])
+        }
+    }
+
+    @Test
+    fun contentRect_diagonalOnePixelLine_isNeverCrossed() {
+        // 1px 斜线：8 邻域内有对角邻居，标准档的孤立点剔除也不能删掉它。
+        val w = 200; val h = 100
+        val px = IntArray(w * h) { argb(255) }
+        for (y in 0 until h) for (x in 40 until w) px[y * w + x] = argb(0)
+        for (y in 0 until h) px[y * w + (10 + y)] = argb(60)
+
+        for (level in arrayOf(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.STANDARD)) {
+            val r = PixelMath.contentRect(w, h, px, margin = 0, level = level)!!
+            assertEquals("level=$level 不能越过 1px 斜线", 10, r[0])
+        }
+    }
+
+    @Test
+    fun contentRect_contentOnlyThirtyPercent_bothLevelsRefuse() {
+        // 内容只占 30%×30%：保守 50% 与标准 35% 都应判定为不可信。
+        val w = 200; val h = 200
+        val px = IntArray(w * h) { argb(255) }
+        for (y in 70 until 130) for (x in 70 until 130) px[y * w + x] = argb(0)
+
+        for (level in arrayOf(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.STANDARD)) {
+            assertNull("level=$level 内容框 30% 必须整页不裁", PixelMath.contentRect(w, h, px, margin = 0, level = level))
+        }
+    }
+
+    @Test
+    fun contentRect_nightPage230_isNotCropped() {
+        // 纸色 230 的夜景页：自适应不可信 → 固定 250，整页都是「墨」→ 不裁。
+        val px = IntArray(200 * 300) { argb(230) }
+        for (level in arrayOf(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.STANDARD)) {
+            assertNull("level=$level 夜间页不该裁", PixelMath.contentRect(200, 300, px, level = level))
+        }
     }
 
     // ---------------- 灰度 ----------------
@@ -561,6 +713,142 @@ class PixelMathTest {
         PixelMath.sharpen(px, 0, 0, 0.35f)
         PixelMath.sharpen(px, 10, 10, 0.35f)   // 数组比 w*h 小
         assertArrayEquals(copy, px)
+    }
+
+    // ---------------- 适应宽度分页（1.3.8） ----------------
+
+    @Test
+    fun gutterBands_findsCenterOfWhiteBand() {
+        val w = 40; val h = 100
+        val px = IntArray(w * h) { argb(0) }
+        for (y in 20..29) for (x in 0 until w) px[y * w + x] = argb(255)
+        for (y in 60..63) for (x in 0 until w) px[y * w + x] = argb(255)
+        assertArrayEquals(intArrayOf(24, 61), PixelMath.gutterBands(w, h, px, 4))
+    }
+
+    @Test
+    fun gutterBands_minBandFiltersHairline() {
+        val w = 40; val h = 60
+        val px = IntArray(w * h) { argb(0) }
+        for (x in 0 until w) px[30 * w + x] = argb(255)   // 1px 白缝是边框高光，不是沟
+        assertEquals(0, PixelMath.gutterBands(w, h, px, 4).size)
+    }
+
+    @Test
+    fun gutterBands_singleInkPixelDisqualifiesRow() {
+        val w = 40; val h = 40
+        val px = IntArray(w * h) { argb(255) }
+        px[20 * w + 7] = argb(200)   // 浅灰线稿：零容忍，该行不算沟
+        assertArrayEquals(intArrayOf(9, 30), PixelMath.gutterBands(w, h, px, 4))
+    }
+
+    @Test
+    fun segmentStarts_noOverflow_singleSegment() {
+        assertArrayEquals(intArrayOf(0), PixelMath.segmentStarts(800, 889, IntArray(0)))
+        assertArrayEquals(intArrayOf(0), PixelMath.segmentStarts(889, 889, IntArray(0)))
+    }
+
+    @Test
+    fun segmentStarts_noGutter_equalSplit() {
+        // 1149 高 / 889 视口：等分兜底，末段起始 = 1149 - 889
+        assertArrayEquals(intArrayOf(0, 260), PixelMath.segmentStarts(1149, 889, IntArray(0)))
+    }
+
+    @Test
+    fun segmentStarts_snapsToGutterInsideWindow() {
+        // 等分点 889，沟中心 860 落在窗口 [444, 889] → 吸附；末段仍钳到页底
+        assertArrayEquals(
+            intArrayOf(0, 860, 1111),
+            PixelMath.segmentStarts(2000, 889, intArrayOf(860))
+        )
+    }
+
+    @Test
+    fun segmentStarts_gutterTooCloseToStart_ignored() {
+        // 沟中心 300 早于窗口下限 444：不吸附，避免切出不足半屏的碎段
+        assertArrayEquals(intArrayOf(0, 260), PixelMath.segmentStarts(1149, 889, intArrayOf(300)))
+    }
+
+    @Test
+    fun segmentStarts_picksGutterClosestToIdeal() {
+        val s = PixelMath.segmentStarts(2000, 889, intArrayOf(500, 860))
+        assertEquals(860, s[1])
+    }
+
+    @Test
+    fun segmentStarts_coverageAndBottomInvariants() {
+        for (bmpH in intArrayOf(1000, 1149, 1778, 2000, 2600)) {
+            val s = PixelMath.segmentStarts(bmpH, 889, intArrayOf(500, 860, 1200, 1600, 2000))
+            assertEquals("首段恒从页顶开始", 0, s.first())
+            assertEquals("末段必须露出页底", bmpH - 889, s.last())
+            for (i in 1 until s.size) {
+                assertTrue("段间不允许留缝", s[i] <= s[i - 1] + 889)
+                if (i < s.size - 1) assertTrue("非末段步长至少半屏", s[i] - s[i - 1] >= 444)
+            }
+        }
+    }
+
+    // ---------------- 满 bleed 防线（1.3.8 R3） ----------------
+
+    /**
+     * 真机仿射基线（docs 第 13.2 节）钉死：**裁切框必须包含零容忍内容框**。
+     * 构造「四边之一留白、其余三边满 bleed」的扫描页（与样本包第 2/3/4 页同形态）：
+     * 留白侧的内容前 3px 是白纸，只散落几颗浅灰哨兵（行/列占比 <1%，模拟浅色线稿），
+     * 深色内容从第 4px 开始；其余三边深色直接贴边。
+     *
+     * 反例验收：把判白改回「允许 1% 非白」，哨兵占比 0.8% 落在允差内，扫描会跨过
+     * 3px 浅灰带停在深色内容上，留白侧的缘断言立刻红（左/上 > 内容缘，右/下 < 内容缘）。
+     */
+    @Test
+    fun contentRect_fullBleedAnySide_cropContainsContent() {
+        val w = 360; val h = 500
+        val m = 30
+        for (side in 0..3) {
+            val px = IntArray(w * h) { argb(255) }
+            val l = if (side == 0) m else 0
+            val t = if (side == 1) m else 0
+            val r = if (side == 2) w - m else w
+            val b = if (side == 3) h - m else h
+            // 深色内容：留白侧内缩 3px（给稀疏哨兵留位置），其余三边贴边
+            val dl = if (side == 0) l + 3 else l
+            val dt = if (side == 1) t + 3 else t
+            val dr = if (side == 2) r - 3 else r
+            val db = if (side == 3) b - 3 else b
+            for (y in dt until db) for (x in dl until dr) px[y * w + x] = argb(40)
+            // 稀疏浅灰哨兵：零容忍扫描必须停在这里
+            when (side) {
+                0 -> for (y in intArrayOf(0, 125, 250, 375)) px[y * w + l] = argb(210)
+                1 -> for (x in intArrayOf(0, 90, 180)) px[t * w + x] = argb(210)
+                2 -> for (y in intArrayOf(0, 125, 250, 375)) px[y * w + (r - 1)] = argb(210)
+                3 -> for (x in intArrayOf(0, 90, 180)) px[(b - 1) * w + x] = argb(210)
+            }
+            for (level in arrayOf(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.STANDARD)) {
+                val c = PixelMath.contentRect(w, h, px, level = level)
+                assertNotNull("side=$side level=$level 应裁掉白边", c)
+                assertTrue("裁切左缘 ${c!![0]} 不许越过深色内容左缘 $dl", c[0] <= dl)
+                assertTrue("裁切上缘 ${c[1]} 不许越过深色内容上缘 $dt", c[1] <= dt)
+                assertTrue("裁切右缘 ${c[2]} 不许越过深色内容右缘 $dr", c[2] >= dr)
+                assertTrue("裁切下缘 ${c[3]} 不许越过深色内容下缘 $db", c[3] >= db)
+
+                // 保守档零容忍：稀疏浅灰哨兵必须留在框内（停在哨兵外侧）。
+                // 标准档剔除孤立点：应当越过哨兵、继续裁到深色内容，但不能越界。
+                if (level == PixelMath.CropLevel.CONSERVATIVE) {
+                    when (side) {
+                        0 -> assertTrue("保守档应停在哨兵列 $l 外侧", c[0] <= l)
+                        1 -> assertTrue("保守档应停在哨兵行 $t 外侧", c[1] <= t)
+                        2 -> assertTrue("保守档应包含哨兵列 ${r - 1}", c[2] > r - 1)
+                        3 -> assertTrue("保守档应包含哨兵行 ${b - 1}", c[3] > b - 1)
+                    }
+                } else {
+                    when (side) {
+                        0 -> assertTrue("标准档应剔除哨兵并越过 $l", c[0] > l)
+                        1 -> assertTrue("标准档应剔除哨兵并越过 $t", c[1] > t)
+                        2 -> assertTrue("标准档应剔除哨兵并越过 ${r - 1}", c[2] < r)
+                        3 -> assertTrue("标准档应剔除哨兵并越过 ${b - 1}", c[3] < b)
+                    }
+                }
+            }
+        }
     }
 
     /** 灰度构造一个不透明 ARGB 像素 */

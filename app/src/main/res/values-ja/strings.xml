@@ -79,6 +79,7 @@
 
     <!-- リーダー -->
     <string name="reader_page">%1$d / %2$d ページ</string>
+    <string name="reader_page_seg">%1$d / %2$d ページ · %3$d/%4$d</string>
     <string name="reader_solid_hint">ソリッド書庫を再シーク中（約 3〜8 秒）</string>
     <string name="reader_stream_hint">オンデマンドデコード：現在と次の 2 ページのみ読込</string>
     <string name="reader_menu_jump">ページ移動</string>
@@ -207,11 +208,11 @@
     <string name="settings_contrast_medium">中</string>
     <string name="settings_contrast_strong">強</string>
     <string name="settings_fit">ページの合わせ方</string>
-    <string name="settings_fit_desc">「全体」は 1 ページを画面内に収めます。「幅に合わせる」は画面幅いっぱいまで拡大し、はみ出した部分は上下にドラッグして表示します。</string>
+    <string name="settings_fit_desc">「全体」は 1 ページを画面内に収めます。「幅に合わせる」は画面幅いっぱいまで拡大し、はみ出した部分はパネル間の白い溝で自動分割：画面下/上をタップで段送り、ドラッグで微調整できます。</string>
     <string name="settings_fit_page">全体</string>
     <string name="settings_fit_width">幅に合わせる</string>
     <string name="settings_autocrop">余白の自動トリミング</string>
-    <string name="settings_autocrop_desc">各ページ周囲の純白の余白だけを切り落とします。薄いグレーの線画があればそこで止まり、初期設定はオフで全ページを表示します。</string>
+    <string name="settings_autocrop_desc">各ページ周囲の余白を切り落とします。紙の色をページごとに判定するため、紙面と同じ明るさの余白だけが対象になり、薄いグレーの線画があればそこで必ず止まります。標準では孤立した汚れも無視します。初期設定はオフで、全ページを表示します。</string>
     <string name="settings_crop_off">オフ</string>
     <string name="settings_crop_conservative">控えめ</string>
     <string name="settings_crop_standard">標準</string>

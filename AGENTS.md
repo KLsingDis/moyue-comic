@@ -1,4 +1,4 @@
-# 墨阅漫画（Moyue Comic）
+﻿# 墨阅漫画（Moyue Comic）
 
 ## 项目定位
 
@@ -88,7 +88,9 @@ app/src/main/java/com/moyue/comic/
 - 绘制前必须精确缩放到目标像素，`ImageView` 侧 1:1 贴图；不要让 `FIT_CENTER` 做任意倍率缩放（会糊）。
 - **`setImageBitmap` 前必须 `bmp.setDensity(resources.displayMetrics.densityDpi)`**：`BitmapDrawable` 会按 `densityDpi / bitmap.density` 再缩放一次（解码位图默认密度 = `ro.sf.lcd_density`，本机 212 vs 自报 densityDpi 300 → 暗中放大 1.415×，右下被裁 + 双线性发糊）。1.3.7 的根因，全工程唯一 `setImageBitmap` 在 `ReaderActivity.render()`。
 - **所有入口共用 `ArchiveRouter`**：点包后去哪只由 `ui/ArchiveRouter.openPackage()` 判定（单本直读 / 多作品网格 / 错误页）。不要在新页面里另写一套判据——1.3.3 就是因为三处各判一次而不一致。
-- 新增文案必须同步 5 个 `strings.xml`（`values` / `values-zh` / `values-zh-rTW` / `values-zh-rHK` / `values-ja`），条目数保持一致。
+- 新增文案必须同步 5 个 `strings.xml`（`values` / `values-zh` / `values-zh-rTW` / `values-zh-rHK` / `values-ja`），条目数保持一致；改完必须跑 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev\strings-check.ps1`（名称 / 数量 / printf 占位符三重校验，不一致 `exit 1`）。
+- 任何「画面不完整 / 发糊」反馈，先跑 `scripts\dev\geometry-check.ps1` 判定是否为绘制层（1:1、右列完整），再谈解码 / 裁边；裁边相关改动必须过 `crop-check.ps1` 三档 + 全量单测。
+- 纯代码构建的 `RecyclerView`，行根必须显式 `RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)`。默认 `WRAP_CONTENT` 会让行根只有内容宽，内部 `weight=1` 分不到剩余空间（1.3.8「进入」chip 每行参差的根因），点击热区也会缩成文字宽。
 - 版本号只在 `app/build.gradle.kts` 的 `versionCode` / `versionName` 维护。
 
 ## 发版与签名
@@ -144,8 +146,8 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 
 ## 当前状态与下一步
 
-- 当前版本 `1.3.7`（`versionCode = 12`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.6
-- 单测：5 个测试类 **92 个用例通过 / 0 失败**（共 96 个，其中 4 个 `RealArchiveTest` 需真实样本包，默认跳过，`-PsamplesDir=...` 可启用）。
+- 当前版本 `1.3.8`（`versionCode = 13`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.7
+- 单测：5 个测试类 **116 个用例通过 / 0 失败**（共 120 个，其中 4 个 `RealArchiveTest` 需真实样本包，默认跳过，`-PsamplesDir=...` 可启用）。
 - 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内作品封面网格（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n、书签、书架置顶与移除记录。
 - 1.3.1 修复真机（小米阅读器 6"/1024×768/212PPI/Android 8.1）三个问题：顶栏遮挡、UI 颗粒感、画面发糊。方案见 `docs/墨水屏画质修复方案-v1.md`。
 - 1.3.2 做阅读清晰度二轮：对比度四档（默认轻度）、页面适配「整页 / 适应宽度」、分步减半、`sp()` 取整；翻页链路改单 Job 取消 + 预取下一页 + 页码后置（R4）。方案见同文档第 10 节。
@@ -154,10 +156,13 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 - 1.3.5 修两项真机反馈：①**画面还少一截**——1.3.4 的「≥99% 纸白」留了 1% 允差，3px 浅灰线稿只占 0.8%，被当成白边跨过。现改**零容忍判白**（一个非纸白像素即停）、`PAPER_LUMA` 236→250、扫描宽 240→360、单边上限 10%/20%、「内容框任一轴 <25% 即整页不裁」取代旧的面积护栏（旧护栏会让四边各 10% 白边的正常页无法裁边）、**默认关闭**并换 key `render_crop_v2` 作废旧值；②**返回键位置统一**——新增 `Ui.mkBackChip` / `mkHeader(title, onBack, backLabel)`，返回固定顶栏最左（旧写法被 `weight=1` 挤到右上角）；浏览页「返回上级」同位置、到书库根即退出；错误页删底部重复返回并包 `ScrollView`。方案见同文档第 9 节。
 - 1.3.6 做画质三轮（**收回降采样损失**）：①**解码 `RGB_565`→`ARGB_8888`**——565 灰度只有 32 级，解码量化一次再撞面板 16 级灰就是二次量化，中间调发脏；代价每页位图 +1.7MB；②**新增锐化**（`PixelMath.sharpen`，3×3 高斯反锐化掩模 `[1 2 1;2 4 2;1 2 1]/16`，三档关闭/轻 0.35/强 0.7，**默认轻**）——只算亮度、带阈值 6（低于阈值的纸纹/网点不放大）、只在 `srcW/dstW ≥ 1.3` 时执行、作用在**已是显示尺寸**的位图上（代价只跟屏幕像素数有关，3 行滚动缓冲约 18KB）；③**适配默认仍整页**（调研 KOReader/Mihon 均默认整页，拖动手感差于字小）；④设置页新增锐化三档，`Prefs.K_SHARPEN="render_sharpen"`，`renderSignature` 加锐化参、诊断面板显示 `sharpen Nms`。方案见 `docs/画质同类产品调研与1.3.6方案.md` 与 `docs/墨水屏画质修复方案-v1.md` 第 11 节。
 - 1.3.7 修「画面发糊 + 右边一列被裁」的**真正根因**（USB 真机调试坐实）：`ImageView.setImageBitmap` 把位图包成 `BitmapDrawable`，按 `densityDpi(300) / bitmap.density(ro.sf.lcd_density=212) = 1.415` 暗中放大——右约 30% 与底部被裁、任意倍率双线性放大糊掉细线。前三轮在「位图内容」上做功，损失发生在最后绘制的环节。修复：`setImageBitmap` 前 `bmp.setDensity(displayMetrics.densityDpi)`（一行，`ReaderActivity.render()`）。验证：自制 758×1424 网格包实测，修复前竖线间距 141.3px 且右列裁出屏，修复后精确 100px、右列完整；kakao 真页右列标题完整、细字 1:1 锐利。方案与排查过程见 `docs/墨水屏画质修复方案-v1.md` 第 12 节；真机调试入口 `scripts/dev-adb.ps1`。
+- 1.3.8 修「裁剪有问题」并落地适应宽度分页 + Crop 2.0：①**适应宽度竖三段分页**——溢出不再靠盲拖，段边界优先吸附横向白沟（`PixelMath.gutterBands` / `segmentStarts`，末段恒露出页底），上/中/下点击分别上一段 / 工具栏 / 下一段（末段即下一页），顶栏页码后显示 `▼/▲`，段号随页持久化（退出重进恢复）；②**Crop 2.0**——四边 2% 环带 p90 纸色自适应 `T=clamp(P-8,232,250)`（P<235 回退 250），标准档 8 邻域剔除孤立点，取消单边 10%/20% 上限改双轴内容占比（保守 50% / 标准 35%），默认仍「关闭」。真机三档均不吃内容；标准档对 2×2 灰尘未比保守档多裁（360px 缩略图双线性把灰尘连成片），按安全侧接受，见 `docs/裁白边最大化方案-v1.md` §10；③**UI 收口**——浏览 / 书架 `RecyclerView` 行根显式 `MATCH_PARENT`（修 chip 参差与点击热区）、标题 `ellipsize`、返回 chip 固定左上、页码 13sp、设置 chip 10dp、授权主按钮；④**防复发门禁**——`geometry-check` / `crop-check` / `tap-text` / `strings-check`，完整根因表与反例验收见 `docs/复盘-裁剪复发-2026-12-03.md`。
 - 已知限制：RAR5 不支持（引导转 CBZ）；SAF 模式下分卷 RAR 的兄弟卷不可见；加密 ZIP 不支持；内层包 >200MB 不自动解出。
 - 未做抖动（dithering）：16 级灰 + A7 上收益不抵噪点；锐化已于 1.3.6 补上。
 - 边角情形：若设备连 `xdpi` 也虚报（诊断面板显示倍率 ×1.00 但屏幕确实是 212PPI），自动归一失效，需在设置页手动选 130%。
 - 已真机验证（1.3.7，USB adb 实测）：网格 1:1（间距精确 100px）、右列不再被裁、kakao 真页细字/网点锐利、「画面发糊」「右边少一截」两项反馈闭环。
+- 已真机验证（1.3.8，USB adb 实测）：适应宽度分页段号「第 4 / 4 页 · 1/2」→ `2/2` 与 `▲` 正确；停在第 2 段退出重进仍恢复 `2/2`；整页模式段数恒 1；裁边三档均不吃内容（浅灰线、成片脏点、灰纸保留；P1 白边 58→9px）；浏览页行根满宽、chip 固定 `x=658..728`；书架列表行点击热区覆盖整行；返回 chip 高 62px、页码 13sp、设置 chip 62px。
+- 已知边界（1.3.8）：裁边标准档对 2×2 灰尘未比保守档多裁（360px 缩略图双线性把灰尘连成片，8 邻域剔除不触发），按「宁可少裁」接受，未改面积阈值；详见 `docs/裁白边最大化方案-v1.md` §10。
 - 待真机验证（1.3.6 遗留）：同一页开关锐化对比（气泡细字、网点页是否出白边光晕）、灰底扫描件是否出「沙砾」、中间调渐变台阶是否比 1.3.5 少、连翻 20 页是否卡顿、诊断面板 `sharpen` 耗时 ≤50ms、连翻 100 页是否 OOM。
 - 待真机验证（1.3.4 遗留）：裁边保守档是否还吃内容（重点看「左下侧浅色网点」页）、三档观感对比、合集封面网格是否显示封面、包中包解出与 >200MB 提示、书架骨架是否替代白屏、长按菜单是否误触、移除记录后从浏览页能否恢复。
 - 待真机验证（1.3.3 遗留）：快速退出（返回即杀进程）后进度是否保住。

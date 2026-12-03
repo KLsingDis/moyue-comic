@@ -65,7 +65,12 @@ enum class ErrKind {
 data class WorkProgress(
     val pageIndex: Int,
     val totalPages: Int,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /**
+     * 「适应宽度」分页下的段号（0 基，1.3.8）。
+     * 旧记录没有这个字段，默认 0 = 从页首开始；整页模式恒 0。
+     */
+    val segIndex: Int = 0
 ) {
     val ratio: Float
         get() = if (totalPages <= 0) 0f else (pageIndex.toFloat() / totalPages).coerceIn(0f, 1f)

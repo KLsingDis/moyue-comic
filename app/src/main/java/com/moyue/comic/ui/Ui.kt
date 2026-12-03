@@ -22,8 +22,14 @@ import kotlin.math.min
 val PAPER: Int = Color.WHITE
 val INK: Int = Color.parseColor("#101010")
 val INK2: Int = Color.parseColor("#555555")
-val LINE: Int = Color.parseColor("#DDDDDD")
-val CHIP: Int = Color.parseColor("#EEEEEE")
+
+/**
+ * 分隔线与 chip 底色。墨水屏只有 16 级灰，旧值 #DDDDDD / #EEEEEE 隔着两档
+ * 灰，实际显示时和纸白几乎分不开（尤其 A7 的全刷后残影）；1.3.8 各压深一档，
+ * 让「栏」和「页」、「按钮」和「背景」的边界在墨水屏上真的能看见。
+ */
+val LINE: Int = Color.parseColor("#CFCFCF")
+val CHIP: Int = Color.parseColor("#E6E6E6")
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density * UiScale.factor(this)).toInt()
 
@@ -215,9 +221,11 @@ class CoverView @JvmOverloads constructor(
 /**
  * 标准「返回」控件：所有二级页面左上角统一用它。
  *
- * 样式（12sp / CHIP 底 / 10×6 padding）和位置只在这里定义一次。1.3.4 之前
- * 每个页面自己 `header.addView(back)`，而 `mkHeader` 的标题 `weight=1` 会把
- * 后加的控件一路挤到**右上角**，于是返回键时左时右。返回键只在 [mkHeader]
+ * 样式（12sp / CHIP 底 / 10×10 padding）和位置只在这里定义一次。纵向 padding
+ * 1.3.8 从 6dp 提到 10dp：旧尺寸在 212PPI 上只有 5.7mm 高，墨水屏上点起来
+ * 偏小；10×10dp 约 6.7mm，且高度与顶栏标题行更贴合，不会显得「贴着上沿」。
+ * 1.3.4 之前每个页面自己 `header.addView(back)`，而 `mkHeader` 的标题 `weight=1`
+ * 会把后加的控件一路挤到**右上角**，于是返回键时左时右。返回键只在 [mkHeader]
  * 的左侧槽位出现，页面不要再自己拼一份。
  */
 fun Context.mkBackChip(
@@ -225,7 +233,7 @@ fun Context.mkBackChip(
     onClick: () -> Unit
 ): TextView {
     val b = mkText(label ?: getString(com.moyue.comic.R.string.back_arrow), 12f, false, INK)
-    b.setPadding(dp(10), dp(6), dp(10), dp(6))
+    b.setPadding(dp(10), dp(10), dp(10), dp(10))
     b.setBackgroundColor(CHIP)
     b.setOnClickListener { onClick() }
     return b
