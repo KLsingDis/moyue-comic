@@ -64,6 +64,9 @@ app/src/main/java/com/moyue/comic/
 │   ├── SafScanner.kt / SafIndexer.kt   SAF 扫描与按需导入
 │   ├── SubArchiveCache.kt   包中包按需解出（200MB 单包上限 / 512MB LRU）
 │   ├── BookmarkStore.kt     书签（按作品存一组页码）
+│   ├── CropConfig.kt        裁边纯数学（优先链 / 留白 / 比例↔像素 / 签名）
+│   ├── CropStore.kt         按书裁边与留白（单 JSON + 缓存 + commit）
+│   ├── ScanFilter.kt        目录级扫描过滤（编码 / 生效集合 / 摘要 / 后代判定）
 │   ├── CoverLoader.kt / ProgressStore.kt / Prefs.kt / Analytics.kt
 └── ui/                      8 个全代码构建的 Activity
     ├── ArchiveRouter.kt     点包后的唯一分岔口（单本直读 / 网格 / 错误页）
@@ -71,7 +74,8 @@ app/src/main/java/com/moyue/comic/
     ├── BrowseActivity.kt    文件夹浏览
     ├── WorksGridActivity.kt 包内作品封面网格（替代已删的文件树）
     ├── SeriesActivity.kt    作品详情页（仅长按「作品详情」进入）
-    ├── ReaderActivity.kt    阅读器（布局 / 等测量渲染 / 解码链路 / 长按菜单）
+    ├── ReaderActivity.kt    阅读器（布局 / 等测量渲染 / 解码链路 / 长按菜单 / 本书裁剪）
+    ├── CropEditorDialog.kt  手动裁剪编辑器（整页预览 + 框线 overlay + 四作用域）
     ├── SettingsActivity.kt  设置页（含阅读画质 + 设备诊断面板）
     ├── ErrorActivity.kt     错误页（带 ErrKind，重试走 ArchiveRouter）
     ├── Ui.kt                dp()/sp() 统一出口 + 通用控件
@@ -146,9 +150,9 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 
 ## 当前状态与下一步
 
-- 当前版本 `1.3.9`（`versionCode = 14`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.3.8
-- 单测：5 个测试类 **117 个用例通过 / 0 失败**（共 121 个，其中 4 个 `RealArchiveTest` 需真实样本包，默认跳过，`-PsamplesDir=...` 可启用）。
-- 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内作品封面网格（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n、书签、书架置顶与移除记录。
+- 当前版本 `1.4.1`（`versionCode = 16`），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.4.0
+- 单测：7 个测试类 **138 个用例通过 / 0 失败**（共 142 个，其中 4 个 `RealArchiveTest` 需真实样本包，默认跳过，`-PsamplesDir=...` 可启用）。
+- 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内作品封面网格（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n、书签、书架置顶与移除记录、按书裁边/留白/手动裁剪（1.4.0）、目录级扫描过滤（1.4.1）。
 - 1.3.1 修复真机（小米阅读器 6"/1024×768/212PPI/Android 8.1）三个问题：顶栏遮挡、UI 颗粒感、画面发糊。方案见 `docs/墨水屏画质修复方案-v1.md`。
 - 1.3.2 做阅读清晰度二轮：对比度四档（默认轻度）、页面适配「整页 / 适应宽度」、分步减半、`sp()` 取整；翻页链路改单 Job 取消 + 预取下一页 + 页码后置（R4）。方案见同文档第 10 节。
 - 1.3.3 修两项真机反馈：①**快速退出丢进度**——`onStop`/`onPause`/`onDestroy` 三处兜底且走 `commit()` 同步写，`onDestroy` 抢在 `source.close()` 之前，翻页节流 3s→1s；②**点压缩包默认直读**——判定放在点击时，行标签统一「打开」。
@@ -158,6 +162,8 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 - 1.3.7 修「画面发糊 + 右边一列被裁」的**真正根因**（USB 真机调试坐实）：`ImageView.setImageBitmap` 把位图包成 `BitmapDrawable`，按 `densityDpi(300) / bitmap.density(ro.sf.lcd_density=212) = 1.415` 暗中放大——右约 30% 与底部被裁、任意倍率双线性放大糊掉细线。前三轮在「位图内容」上做功，损失发生在最后绘制的环节。修复：`setImageBitmap` 前 `bmp.setDensity(displayMetrics.densityDpi)`（一行，`ReaderActivity.render()`）。验证：自制 758×1424 网格包实测，修复前竖线间距 141.3px 且右列裁出屏，修复后精确 100px、右列完整；kakao 真页右列标题完整、细字 1:1 锐利。方案与排查过程见 `docs/墨水屏画质修复方案-v1.md` 第 12 节；真机调试入口 `scripts/dev-adb.ps1`。
 - 1.3.8 修「裁剪有问题」并落地适应宽度分页 + Crop 2.0：①**适应宽度竖三段分页**——溢出不再靠盲拖，段边界优先吸附横向白沟（`PixelMath.gutterBands` / `segmentStarts`，末段恒露出页底），上/中/下点击分别上一段 / 工具栏 / 下一段（末段即下一页），顶栏页码后显示 `▼/▲`，段号随页持久化（退出重进恢复）；②**Crop 2.0**——四边 2% 环带 p90 纸色自适应 `T=clamp(P-8,232,250)`（P<235 回退 250），标准档 8 邻域剔除孤立点，取消单边 10%/20% 上限改双轴内容占比（保守 50% / 标准 35%），默认仍「关闭」。真机三档均不吃内容；标准档对 2×2 灰尘未比保守档多裁（360px 缩略图双线性把灰尘连成片），按安全侧接受，见 `docs/裁白边最大化方案-v1.md` §10；③**UI 收口**——浏览 / 书架 `RecyclerView` 行根显式 `MATCH_PARENT`（修 chip 参差与点击热区）、标题 `ellipsize`、返回 chip 固定左上、页码 13sp、设置 chip 10dp、授权主按钮；④**防复发门禁**——`geometry-check` / `crop-check` / `tap-text` / `strings-check`，完整根因表与反例验收见 `docs/复盘-裁剪复发-2026-12-03.md`。
 - 1.3.9 修「画面裁切还是有问题」，分页改为**只在安全切点下刀**：①**根因**——1.3.8 除「窗口内吸附白沟」外还有等分兜底，找不到沟就在任意行硬切（kakao p9 第 2 段从面板正中开始）；「末段恒为页高 − 视口高」还会让相邻段重叠、同批面板显示两次；②**候选仅两类且必须横贯整幅宽**——整行零墨连续 ≥3 行的纸白带（上下 4 行内需有一侧墨量 ≥50% 宽，修掉 ment p6 免责竖排页被从句中劈开），或整行墨量 ≥80% / 最长暗段 ≥70% 宽 / 厚度 ≤ w/24 且上下 3 行 <60% 宽的面板横框线；③**DP 选段**——段高 > 视口罚 8/px、不足罚 0.35/px、每切点罚 45（黑框 +20）、段短于 120 行或段内无墨不成立，「有沟就切、切完都装得下、没沟就一段」是同一代价函数的自然结果；④**无安全切点整页缩小**（`chunkScale` 下限 0.667），有切点 scale=1；⑤**每段独立显示**——段装得下顶对齐、余白留页尾，`clipBounds` 裁到段高，切点在 `PageImage.prepare` 后台算好、预取携带，段号恢复条件改为「传入页 == 存页」。真机验证 ment p6/p12、hanae p2/p10、kakao p9/p10、agata p7/p8/p9/p12。方案见 `docs/裁白边最大化方案-v1.md` §11。
+- 1.4.0 落地按书裁边 + 手动裁剪：①`CropStore`（`moyue_crop` 单 JSON + 缓存 + `commit()`，键 `pkg:seriesId`）按书记忆档位与留白，优先链 `本页 > 奇数/偶数页 > 全部 > 本书档位 > 全局`；②留白 0/5/10/20% 在自动检测到的白边上**只扩不缩**，手动框不受影响；③`CropEditorDialog` 全屏编辑器：整页预览不裁边、框外不画遮罩、四角/边中点拖动抬手落定、四边 ±1%/±5% 步进、四作用域，框存**整页比例**；④长按菜单「裁剪与留白」+ 本书对话框（档位/留白/手动裁剪本页/恢复本页自动/清除本书裁边）；⑤诊断面板「裁边」原因码；⑥全局默认仍 off，Crop 2.0 判据未改。方案与实施记录见 `docs/自动与手动裁剪方案-v1.md` §11。
+- 1.4.1 落地目录级扫描过滤：①`ScanFilter` + `Prefs` 名单（`(root,key)`，文件绝对路径 / SAF document uri）为黑名单，`ArchiveEngine.collect` 与 `SafScanner.walk` **遍历时直接剪枝**（真剪枝，不扫完再滤），文件模式也跳 `.` 开头目录；②浏览页长按文件夹排除/恢复，已排除目录仍可见并标「· 已排除」；③书架计数「已排除 M 个文件夹」、空态、刷新 chip、改名单立即重扫；④设置页名单逐条/全部恢复 + 空态 + 换根后的「其他书库」分组；⑤换根不清名单、只对当前根生效；单本仍沿用「从书架移除」。方案与实施记录见 `docs/扫描过滤方案-v1.md` §14。
 - 已知限制：RAR5 不支持（引导转 CBZ）；SAF 模式下分卷 RAR 的兄弟卷不可见；加密 ZIP 不支持；内层包 >200MB 不自动解出。
 - 未做抖动（dithering）：16 级灰 + A7 上收益不抵噪点；锐化已于 1.3.6 补上。
 - 边角情形：若设备连 `xdpi` 也虚报（诊断面板显示倍率 ×1.00 但屏幕确实是 212PPI），自动归一失效，需在设置页手动选 130%。
