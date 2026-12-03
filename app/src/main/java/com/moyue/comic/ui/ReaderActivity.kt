@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.Typeface
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
@@ -19,6 +20,8 @@ import androidx.lifecycle.lifecycleScope
 import com.moyue.comic.data.Analytics
 import com.moyue.comic.data.ArchiveException
 import com.moyue.comic.data.BookmarkStore
+import com.moyue.comic.data.CropConfig
+import com.moyue.comic.data.CropStore
 import com.moyue.comic.data.PageImage
 import com.moyue.comic.data.PageSource
 import com.moyue.comic.data.PageSources
@@ -68,7 +71,8 @@ class ReaderActivity : AppCompatActivity() {
         val cropped: Boolean,
         val sig: String,
         val sharpenMs: Long = 0L,
-        val cuts: IntArray = intArrayOf(0)
+        val cuts: IntArray = intArrayOf(0),
+        val cropNote: String = "off"
     )
 
     private var prefetched: Prefetch? = null
@@ -465,11 +469,12 @@ class ReaderActivity : AppCompatActivity() {
         }
 
         val box = pageBox()
-        val crop = Prefs.cropLevel(this)
+        val cfg = cropConfigFor(index)
+        val crop = cfg.level
         val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
         val sharpen = Prefs.sharpenLevel(this)
         val target = index   // 快速连点翻页时，只认最后一次请求
-        renderSig = renderSignature(box, crop, fitWidth, sharpen)
+        renderSig = renderSignature(box, cfg, fitWidth, sharpen)
 
         // 页码**先不更新**：等位图真正贴上去再改。
         // 旧实现这里就改页码，而解码还要几十到几百毫秒，于是出现「页码说第 12 页、
@@ -495,17 +500,21 @@ class ReaderActivity : AppCompatActivity() {
                 ReaderStats.lastSharpenMs = usable.sharpenMs
                 ReaderStats.lastPageW = hit.width
                 ReaderStats.lastPageH = hit.height
-                PageImage.Result(hit, usable.cropped, usable.sharpenMs, usable.cuts)
+                ReaderStats.lastCropNote = usable.cropNote
+                PageImage.Result(hit, usable.cropped, usable.sharpenMs, usable.cuts, usable.cropNote)
             } else withContext(Dispatchers.IO) {
                 val t0 = System.currentTimeMillis()
                 var made: Bitmap? = null
                 try {
                     val raw = source?.decode(target, box[0], box[1], fitWidth)
-                    val prepared = PageImage.prepare(raw, box[0], box[1], crop, fitWidth, sharpen)
+                    val prepared = PageImage.prepare(
+                        raw, box[0], box[1], crop, fitWidth, sharpen, cfg.manual, cfg.marginPct
+                    )
                     made = prepared.bitmap
                     ReaderStats.lastDecodeMs = System.currentTimeMillis() - t0
                     ReaderStats.lastCropped = prepared.cropped
                     ReaderStats.lastSharpenMs = prepared.sharpenMs
+                    ReaderStats.lastCropNote = prepared.cropNote
                     ReaderStats.lastPageW = made?.width ?: 0
                     ReaderStats.lastPageH = made?.height ?: 0
                     // 已经取消（用户连点了下一页）：别把这一整页位图白扔掉，
@@ -564,13 +573,21 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 某一页的生效裁边配置（0-based 页号 → 1-based 页码）。
+     * 本书档位 / 手动框优先于全局；只查 CropStore 内存缓存，翻页零 IO。
+     */
+    private fun cropConfigFor(pageIndex0: Int): CropConfig.Resolved = CropStore.resolve(
+        this, series.packageId, series.seriesId, pageIndex0 + 1, Prefs.cropLevel(this)
+    )
+
     /** 画质相关设置的签名：任何一项变了都要重渲染当前页 */
     private fun renderSignature(
         box: IntArray,
-        crop: PixelMath.CropLevel,
+        cfg: CropConfig.Resolved,
         fitWidth: Boolean,
         sharpen: PixelMath.SharpenLevel
-    ): String = "${box[0]}x${box[1]}|${crop.code}|$fitWidth|${sharpen.code}"
+    ): String = "${box[0]}x${box[1]}|${cfg.sig()}|$fitWidth|${sharpen.code}"
 
     /**
      * 预取下一页。
@@ -581,29 +598,36 @@ class ReaderActivity : AppCompatActivity() {
     private fun startPrefetch() {
         val next = index + 1
         if (next >= total) return
-        if (prefetched?.index == next && prefetched?.sig == renderSig) return
-
-        prefetchJob?.cancel()
+        // 签名必须按**下一页**的配置算：按书裁边 / 手动框可能逐页不同
+        // （奇偶页、单页框），拿当前页的 renderSig 判早退会误判，
+        // 预取图也会按错参数做。
+        val cfg = cropConfigFor(next)
         val box = pageBox()
         if (box[0] <= 0 || box[1] <= 0) return
-        val crop = Prefs.cropLevel(this)
         val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
         val sharpen = Prefs.sharpenLevel(this)
-        val sig = renderSignature(box, crop, fitWidth, sharpen)
+        val sig = renderSignature(box, cfg, fitWidth, sharpen)
+        if (prefetched?.index == next && prefetched?.sig == sig) return
+
+        prefetchJob?.cancel()
 
         prefetchJob = lifecycleScope.launch {
             var made: Bitmap? = null
             var madeCropped = false
             var madeSharpenMs = 0L
             var madeCuts = intArrayOf(0)
+            var madeCropNote = "off"
             val bmp = withContext(Dispatchers.IO) {
                 try {
                     val raw = source?.decode(next, box[0], box[1], fitWidth)
-                    val prepared = PageImage.prepare(raw, box[0], box[1], crop, fitWidth, sharpen)
+                    val prepared = PageImage.prepare(
+                        raw, box[0], box[1], cfg.level, fitWidth, sharpen, cfg.manual, cfg.marginPct
+                    )
                     made = prepared.bitmap
                     madeCropped = prepared.cropped
                     madeSharpenMs = prepared.sharpenMs
                     madeCuts = prepared.cuts
+                    madeCropNote = prepared.cropNote
                     // 取消发生在解码途中：先把这张还回去再抛，避免白占几百 KB
                     ensureActive()
                     prepared.bitmap
@@ -620,7 +644,7 @@ class ReaderActivity : AppCompatActivity() {
             }
             // 换掉旧的预取（可能已经过期）
             PageImage.recycleQuietly(prefetched?.bitmap)
-            prefetched = Prefetch(next, bmp, madeCropped, sig, madeSharpenMs, madeCuts)
+            prefetched = Prefetch(next, bmp, madeCropped, sig, madeSharpenMs, madeCuts, madeCropNote)
         }
     }
 
@@ -770,6 +794,9 @@ class ReaderActivity : AppCompatActivity() {
             toast(getString(com.moyue.comic.R.string.reader_marked_read))
         }
 
+        labels.add(getString(com.moyue.comic.R.string.reader_menu_crop))
+        actions.add { showCropBookDialog() }
+
         labels.add(getString(com.moyue.comic.R.string.reader_menu_quality))
         actions.add { startActivity(Intent(this, SettingsActivity::class.java)) }
 
@@ -814,6 +841,178 @@ class ReaderActivity : AppCompatActivity() {
             .setNegativeButton(com.moyue.comic.R.string.cancel, null)
             .show()
     }
+
+    /**
+     * 本书裁边对话框（1.4.0 A1/A2）：档位 chips + 留白 chips。
+     *
+     * 改档位/留白**立即存盘并重渲染当前页**（一次刷新）；chip 换选只原地
+     * 换底色/字色/typeface，不重建对话框 —— 墨水屏上重建就是又一次全刷。
+     * 「跟随全局」与「关」是两个不同的 chip：前者跟着全局设置走，
+     * 后者把本书钉死在关。清除按钮删整条记录，全部回退全局。
+     */
+    private fun showCropBookDialog() {
+        var selLvl = CropStore.bookLevelCode(this, series.packageId, series.seriesId)
+        var selMar = CropStore.bookMarginPct(this, series.packageId, series.seriesId)
+
+        val content = LinearLayout(this)
+        content.orientation = LinearLayout.VERTICAL
+        content.setPadding(dp(16), dp(8), dp(16), 0)
+
+        // 档位：null = 跟随全局，其余用落盘 code（不得改名）
+        val lvlOptions = listOf<String?>(null) + PixelMath.CropLevel.values().map { it.code }
+        val lvlLabels = listOf(getString(com.moyue.comic.R.string.crop_follow_global)) +
+            PixelMath.CropLevel.values().map {
+                getString(when (it) {
+                    PixelMath.CropLevel.OFF -> com.moyue.comic.R.string.settings_crop_off
+                    PixelMath.CropLevel.CONSERVATIVE -> com.moyue.comic.R.string.settings_crop_conservative
+                    PixelMath.CropLevel.STANDARD -> com.moyue.comic.R.string.settings_crop_standard
+                })
+            }
+        val marOptions = listOf(0, 5, 10, 20)
+
+        /** 立即生效：存盘 + 埋点 + 回第 1 段重渲染（配置变了旧段号不再成立） */
+        fun apply() {
+            CropStore.setBook(this, series.packageId, series.seriesId, selLvl, selMar)
+            Analytics.log(this, "crop_book_set",
+                "mode" to (selLvl ?: "global"), "n" to selMar, "index" to index + 1)
+            restoreSeg = -1
+            segIndex = 0
+            render()
+        }
+
+        /** 一行 chips；换选只原地换样式（含 typeface），不重建视图 */
+        fun chipRow(labels: List<String>, isOn: (Int) -> Boolean, pick: (Int) -> Unit): LinearLayout {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            val chips = ArrayList<TextView>()
+            fun refresh() {
+                for (i in chips.indices) {
+                    val on = isOn(i)
+                    val c = chips[i]
+                    c.setBackgroundColor(if (on) INK else CHIP)
+                    c.setTextColor(if (on) PAPER else INK)
+                    c.setTypeface(Typeface.DEFAULT, if (on) Typeface.BOLD else Typeface.NORMAL)
+                }
+            }
+            for (i in labels.indices) {
+                val c = mkText(labels[i], 12f, false, INK)
+                c.gravity = Gravity.CENTER
+                c.setPadding(0, dp(10), 0, dp(10))
+                c.setOnClickListener {
+                    if (isOn(i)) return@setOnClickListener
+                    pick(i)
+                    refresh()
+                    apply()
+                }
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                lp.setMargins(dp(3), 0, dp(3), 0)
+                row.addView(c, lp)
+                chips.add(c)
+            }
+            refresh()
+            return row
+        }
+
+        content.addView(chipRow(lvlLabels, { lvlOptions[it] == selLvl }, { selLvl = lvlOptions[it] }))
+        content.addView(mkSpace(10))
+        content.addView(mkText(getString(com.moyue.comic.R.string.crop_margin_label), 12f, false, INK2))
+        content.addView(mkSpace(4))
+        content.addView(chipRow(marOptions.map { "$it%" }, { marOptions[it] == selMar }, { selMar = marOptions[it] }))
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(com.moyue.comic.R.string.crop_book_title)
+            .setView(content)
+            .setPositiveButton(com.moyue.comic.R.string.ok, null)
+            .setNegativeButton(com.moyue.comic.R.string.crop_book_clear) { _, _ ->
+                CropStore.clear(this, series.packageId, series.seriesId)
+                Analytics.log(this, "crop_manual_reset", "reason" to "book", "index" to index + 1)
+                toast(getString(com.moyue.comic.R.string.crop_book_cleared))
+                restoreSeg = -1
+                segIndex = 0
+                render()
+            }
+            .create()
+
+        // 第三层入口：手动框本页。放在对话框正文里而不是底部第三个按钮 ——
+        // 三按钮在墨水屏上会挤成一行小字，点错成本高。
+        content.addView(mkSpace(14))
+        content.addView(cropActionRow(
+            getString(com.moyue.comic.R.string.crop_manual_entry), true
+        ) {
+            dlg.dismiss()
+            showManualCropEditor()
+        })
+
+        // 有单页框时才给「恢复本页自动」：没有框时这个入口没有意义
+        if (CropStore.hasPageRect(this, series.packageId, series.seriesId, index + 1)) {
+            content.addView(mkSpace(4))
+            content.addView(cropActionRow(
+                getString(com.moyue.comic.R.string.crop_manual_restore_page), false
+            ) {
+                CropStore.clearPage(this, series.packageId, series.seriesId, index + 1)
+                Analytics.log(this, "crop_manual_reset", "reason" to "page", "index" to index + 1)
+                toast(getString(com.moyue.comic.R.string.crop_manual_page_restored))
+                restoreSeg = -1
+                segIndex = 0
+                dlg.dismiss()
+                render()
+            })
+        }
+
+        dlg.show()
+    }
+
+    /** 对话框里的一行整宽动作（CHIP 底；主操作用 INK 底白字） */
+    private fun cropActionRow(label: String, primary: Boolean, onClick: () -> Unit): TextView {
+        val t = mkText(label, 14f, true, if (primary) PAPER else INK)
+        t.gravity = Gravity.CENTER
+        t.setPadding(dp(12), dp(12), dp(12), dp(12))
+        t.setBackgroundColor(if (primary) INK else CHIP)
+        t.setOnClickListener { onClick() }
+        return t
+    }
+
+    /**
+     * 打开手动裁剪编辑器（M2）。预览解码不带裁边，框只存整页比例；
+     * 「应用」写 CropStore 后回到第 1 段重渲染（段号是裁后位图的坐标，
+     * 配置一改旧段号不再成立）。
+     */
+    private fun showManualCropEditor() {
+        val pageIndex = index
+        val page = pageIndex + 1
+        val cfg = cropConfigFor(pageIndex)
+        CropEditorDialog(
+            act = this,
+            pageNo = page,
+            pageCount = total,
+            existing = cfg.manual,
+            initialScope = cfg.manualScope ?: CropStore.SCOPE_PAGE,
+            decode = { w, h -> source?.decode(pageIndex, w, h, false) },
+            onApply = { scope, rect ->
+                CropStore.setRect(
+                    this, series.packageId, series.seriesId, scope, page, rect
+                )
+                Analytics.log(this, "crop_manual_set",
+                    "scope" to scope, "index" to page,
+                    "l" to rect[0], "t" to rect[1], "r" to rect[2], "b" to rect[3])
+                toast(getString(
+                    com.moyue.comic.R.string.crop_manual_applied, cropScopeLabel(scope)
+                ))
+                restoreSeg = -1
+                segIndex = 0
+                render()
+            }
+        ).show()
+    }
+
+    private fun cropScopeLabel(scope: String): String = getString(
+        when (scope) {
+            CropStore.SCOPE_ALL -> com.moyue.comic.R.string.crop_manual_scope_all
+            CropStore.SCOPE_ODD -> com.moyue.comic.R.string.crop_manual_scope_odd
+            CropStore.SCOPE_EVEN -> com.moyue.comic.R.string.crop_manual_scope_even
+            else -> com.moyue.comic.R.string.crop_manual_scope_page
+        }
+    )
 
     /** 书签列表：点一条跳过去 */
     private fun showBookmarks(marks: List<Int>) {
@@ -894,7 +1093,7 @@ class ReaderActivity : AppCompatActivity() {
             val box = pageBox()
             val sig = renderSignature(
                 box,
-                Prefs.cropLevel(this),
+                cropConfigFor(index),
                 Prefs.fitMode(this) == Prefs.FIT_WIDTH,
                 Prefs.sharpenLevel(this)
             )

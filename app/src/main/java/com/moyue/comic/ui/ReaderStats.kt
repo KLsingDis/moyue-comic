@@ -26,6 +26,14 @@ object ReaderStats {
     @Volatile
     var lastSharpenMs: Long = 0L
 
+    /**
+     * 上一页裁边诊断（1.4.0）：`off` / `manual` / `full-bleed` / `dust-stop` /
+     * `guard` / `cropped L×T×R×B`。解释「为什么这一页没裁」，
+     * 复盘根因 E（源文件特征被当 bug）从此有解释出口。
+     */
+    @Volatile
+    var lastCropNote: String = "off"
+
     fun describe(): String {
         val ms = lastDecodeMs
         if (ms < 0) return "—"

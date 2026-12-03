@@ -242,6 +242,17 @@ object PixelMath {
     }
 
     /**
+     * [contentRect] 退出原因码（1.4.0 诊断用，只贴标签，**不改判据**）。
+     * 设置页诊断面板据此解释「为什么这一页没裁」，复盘根因 E
+     * （源文件特征被当 bug）从此有解释出口。
+     */
+    const val CROP_REASON_OFF = 0          // 档位关 / 参数非法
+    const val CROP_REASON_GUARD = 1        // 护栏放弃（整页纯白 / 双轴占比不足且停止边墨量成型）
+    const val CROP_REASON_DUST = 2         // 扫描停在孤立墨点（占比护栏触发且停止边墨量稀疏）
+    const val CROP_REASON_FULL_BLEED = 3   // 四边都没裁掉 2% 以上（满 bleed，不值得裁）
+    const val CROP_REASON_CROPPED = 4      // 真的裁了
+
+    /**
      * 在 w×h 的 ARGB 像素里找可以裁掉的白边，返回 [left, top, right, bottom]（右/下为开区间）。
      *
      * 返回 null 的情况（都不该裁）：
@@ -256,16 +267,25 @@ object PixelMath {
      * 之后仍是**零容忍**：某行/列里只要有一个「墨」像素，这条边立即停住。
      *
      * @param margin 判定后向外扩的像素，避免把贴边的描边切掉
+     * @param reasonOut 可选出参（长度 ≥1）：写入退出原因码 [CROP_REASON_OFF] 等。
+     *   传 null 时不做任何额外计算，翻页路径零开销。
      */
     fun contentRect(
         w: Int,
         h: Int,
         argb: IntArray,
         margin: Int = 1,
-        level: CropLevel = CropLevel.CONSERVATIVE
+        level: CropLevel = CropLevel.CONSERVATIVE,
+        reasonOut: IntArray? = null
     ): IntArray? {
-        if (level == CropLevel.OFF) return null
-        if (w <= 0 || h <= 0 || argb.size < w * h) return null
+        if (level == CropLevel.OFF) {
+            reasonOut?.set(0, CROP_REASON_OFF)
+            return null
+        }
+        if (w <= 0 || h <= 0 || argb.size < w * h) {
+            reasonOut?.set(0, CROP_REASON_OFF)
+            return null
+        }
 
         val threshold = paperThreshold(w, h, argb)
         val ink = if (level.despeckle) inkMask(argb, w, h, threshold) else null
@@ -274,14 +294,20 @@ object PixelMath {
         // 绝不越过它继续找内容 —— 越过去就是 1.3.4 吃掉浅色线稿的根因。
         var top = 0
         while (top < h && rowBlank(argb, ink, top * w, w, threshold)) top++
-        if (top >= h) return null          // 整页都是白边
+        if (top >= h) {
+            reasonOut?.set(0, CROP_REASON_GUARD)   // 整页都是白边，判不出内容
+            return null
+        }
 
         var bottom = h - 1
         while (bottom > top && rowBlank(argb, ink, bottom * w, w, threshold)) bottom--
 
         var left = 0
         while (left < w && colBlank(argb, ink, left, w, h, threshold)) left++
-        if (left >= w) return null
+        if (left >= w) {
+            reasonOut?.set(0, CROP_REASON_GUARD)
+            return null
+        }
 
         var right = w - 1
         while (right > left && colBlank(argb, ink, right, w, h, threshold)) right--
@@ -290,7 +316,25 @@ object PixelMath {
         // 内容区。允许左右/上下不对称，但两个轴都必须够大。
         val rawW = right - left + 1
         val rawH = bottom - top + 1
-        if (rawW < w * level.minContent || rawH < h * level.minContent) return null
+        if (rawW < w * level.minContent || rawH < h * level.minContent) {
+            if (reasonOut != null) {
+                // dust-stop 与 guard 的区分（方案 A3）：失败轴的停止边墨量稀疏
+                // （<1% 轴长，孤立脏点量级）= dust-stop；墨量成型（边框/内容）= guard
+                val wFail = rawW < w * level.minContent
+                val hFail = rawH < h * level.minContent
+                var sparse = true
+                if (wFail) {
+                    sparse = colInkCount(argb, ink, left, w, h, threshold) * 100 < h &&
+                        colInkCount(argb, ink, right, w, h, threshold) * 100 < h
+                }
+                if (hFail && sparse) {
+                    sparse = rowInkCount(argb, ink, top * w, w, threshold) * 100 < w &&
+                        rowInkCount(argb, ink, bottom * w, w, threshold) * 100 < w
+                }
+                reasonOut[0] = if (sparse) CROP_REASON_DUST else CROP_REASON_GUARD
+            }
+            return null
+        }
 
         val l = (left - margin).coerceAtLeast(0)
         val t = (top - margin).coerceAtLeast(0)
@@ -298,11 +342,56 @@ object PixelMath {
         val b = (bottom + 1 + margin).coerceAtMost(h)
         val cw = r - l
         val ch = b - t
-        if (cw <= 0 || ch <= 0) return null
+        if (cw <= 0 || ch <= 0) {
+            reasonOut?.set(0, CROP_REASON_GUARD)
+            return null
+        }
 
         // 没裁掉多少：不值得付出一次 bitmap 拷贝
-        if (cw >= w * 0.98 && ch >= h * 0.98) return null
+        if (cw >= w * 0.98 && ch >= h * 0.98) {
+            reasonOut?.set(0, CROP_REASON_FULL_BLEED)
+            return null
+        }
+        reasonOut?.set(0, CROP_REASON_CROPPED)
         return intArrayOf(l, t, r, b)
+    }
+
+    /** 第 x 列的墨像素数（原因码用；[ink] 非空时按剔噪后掩码计） */
+    private fun colInkCount(
+        px: IntArray,
+        ink: BooleanArray?,
+        x: Int,
+        w: Int,
+        h: Int,
+        threshold: Int
+    ): Int {
+        var n = 0
+        var i = x
+        var y = 0
+        while (y < h) {
+            val dark = if (ink != null) ink[i] else luma(px[i]) < threshold
+            if (dark) n++
+            i += w
+            y++
+        }
+        return n
+    }
+
+    /** 从 offset 开始一行（len 个像素）的墨像素数（原因码用） */
+    private fun rowInkCount(
+        px: IntArray,
+        ink: BooleanArray?,
+        offset: Int,
+        len: Int,
+        threshold: Int
+    ): Int {
+        var n = 0
+        for (i in 0 until len) {
+            val idx = offset + i
+            val dark = if (ink != null) ink[idx] else luma(px[idx]) < threshold
+            if (dark) n++
+        }
+        return n
     }
 
     /**

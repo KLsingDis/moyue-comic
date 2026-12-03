@@ -46,14 +46,14 @@
     <string name="shelf_menu_import">Import Now</string>
     <string name="shelf_menu_pin">Pin to Top</string>
     <string name="shelf_menu_unpin">Unpin</string>
-    <string name="shelf_menu_remove">Remove from Shelf</string>
+    <string name="shelf_menu_remove">Remove from Shelf (returns when opened)</string>
     <string name="shelf_pinned_badge">Pinned</string>
     <string name="shelf_pinned_on">Pinned to top</string>
     <string name="shelf_pinned_off">Unpinned</string>
     <string name="shelf_reset_done">Progress reset</string>
     <string name="shelf_remove_title">Remove from Shelf</string>
-    <string name="shelf_remove_msg">Remove "%1$s" from the shelf? The file on disk is not deleted.</string>
-    <string name="shelf_remove_done">Removed from shelf</string>
+    <string name="shelf_remove_msg">Remove "%1$s" from the shelf? Files on disk are not deleted; it returns automatically next time it is opened.</string>
+    <string name="shelf_remove_done">Removed from shelf; it returns when opened</string>
 
     <!-- Browse -->
     <string name="browse_saf_root">Authorized Folder</string>
@@ -62,6 +62,29 @@
     <string name="browse_tag_cbr">CBR</string>
     <string name="browse_tag_pdf">PDF</string>
     <string name="browse_tag_other">Other</string>
+
+    <!-- Scan filter -->
+    <string name="library_refresh">Refresh</string>
+    <string name="library_scanning_busy">Scanning, please wait</string>
+    <string name="library_count_hidden">%1$d hidden</string>
+    <string name="library_count_excluded">%1$d folders excluded</string>
+    <string name="library_empty_filtered">No works to show\n%1$d hidden · %2$d folders excluded\nRestore from Settings › Excluded folders</string>
+    <string name="browse_exclude_folder">Exclude this folder</string>
+    <string name="browse_exclude_folder_msg">"%1$s" and all books inside will no longer appear on the shelf. You can still open the folder here.</string>
+    <string name="browse_exclude_done">Excluded. The shelf will rescan when you return.</string>
+    <string name="browse_restore_folder">Restore this folder</string>
+    <string name="browse_restore_done">Restored. It will reappear after the shelf rescans.</string>
+    <string name="browse_tag_excluded">Excluded</string>
+    <string name="browse_excluded_parent">A parent folder is excluded. Restore it in Settings first.</string>
+    <string name="settings_excluded_title">Excluded folders</string>
+    <string name="settings_excluded_desc">%1$d active for the current library. Files on disk are not deleted.</string>
+    <string name="settings_excluded_empty">No excluded folders</string>
+    <string name="settings_excluded_restore">Restore</string>
+    <string name="settings_excluded_restore_all">Restore all</string>
+    <string name="settings_excluded_restore_all_confirm">Restore all %1$d folders?</string>
+    <string name="settings_excluded_other_root">Other library (inactive)</string>
+    <string name="settings_excluded_missing">Path not found</string>
+    <string name="settings_excluded_done">Restored. It will reappear after the shelf rescans.</string>
 
     <!-- Series -->
     <string name="series_source_package">Source: %1$s</string>
@@ -230,4 +253,31 @@
     <string name="diag_decode_label">Page Decode</string>
     <string name="diag_compat">The app window is smaller than the panel, so the system is upscaling it and everything looks blurry. Try turning off compatibility mode for this app in the system settings.</string>
     <string name="vendor_xiaomi">Xiaomi / Duokan</string>
+    <string name="reader_menu_crop">Crop &amp; Margin</string>
+    <string name="crop_book_title">Crop for This Book</string>
+    <string name="crop_follow_global">Follow global</string>
+    <string name="crop_margin_label">Margin (keep part of the white border)</string>
+    <string name="crop_book_clear">Clear crop for this book</string>
+    <string name="crop_book_cleared">Crop settings for this book cleared</string>
+    <string name="settings_crop_book_hint">Per-book memory: long-press in the reader and choose Crop &amp; Margin to set level and margin for this book only.</string>
+    <string name="diag_crop_label">Crop</string>
+    <string name="crop_manual_entry">Manual crop this page</string>
+    <string name="crop_manual_restore_page">Restore this page to auto</string>
+    <string name="crop_manual_page_restored">Restored auto crop for this page</string>
+    <string name="crop_manual_title">Manual crop · Page %1$d / %2$d</string>
+    <string name="crop_manual_readout">Top %1$d%%  Bottom %2$d%%  Left %3$d%%  Right %4$d%%</string>
+    <string name="crop_manual_auto">Auto detect</string>
+    <string name="crop_manual_full">Full page</string>
+    <string name="crop_manual_scope_page">This page</string>
+    <string name="crop_manual_scope_all">Whole book</string>
+    <string name="crop_manual_scope_odd">Odd pages</string>
+    <string name="crop_manual_scope_even">Even pages</string>
+    <string name="crop_manual_applied">Cropped: %1$s</string>
+    <string name="crop_manual_no_content">No white margins found; adjust manually</string>
+    <string name="crop_manual_loading">Loading preview…</string>
+    <string name="crop_manual_failed">Preview failed to load; go back and retry</string>
+    <string name="crop_manual_edge_top">Top</string>
+    <string name="crop_manual_edge_bottom">Bottom</string>
+    <string name="crop_manual_edge_left">Left</string>
+    <string name="crop_manual_edge_right">Right</string>
 </resources>

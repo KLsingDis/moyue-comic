@@ -46,14 +46,14 @@
     <string name="shelf_menu_import">立即匯入</string>
     <string name="shelf_menu_pin">固定置頂</string>
     <string name="shelf_menu_unpin">取消置頂</string>
-    <string name="shelf_menu_remove">從書架移除</string>
+    <string name="shelf_menu_remove">從書架移除（開啟後自動回來）</string>
     <string name="shelf_pinned_badge">置頂</string>
     <string name="shelf_pinned_on">已固定置頂</string>
     <string name="shelf_pinned_off">已取消置頂</string>
     <string name="shelf_reset_done">進度已重設</string>
     <string name="shelf_remove_title">從書架移除</string>
-    <string name="shelf_remove_msg">將《%1$s》從書架移除？磁碟上的檔案不會被刪除。</string>
-    <string name="shelf_remove_done">已從書架移除</string>
+    <string name="shelf_remove_msg">將《%1$s》從書架移除？磁碟上的檔案不會被刪除，下次開啟會自動回到書架。</string>
+    <string name="shelf_remove_done">已從書架移除，開啟後自動回來</string>
 
     <!-- 瀏覽 -->
     <string name="browse_saf_root">已授權目錄</string>
@@ -62,6 +62,29 @@
     <string name="browse_tag_cbr">CBR</string>
     <string name="browse_tag_pdf">PDF</string>
     <string name="browse_tag_other">其他</string>
+
+    <!-- 掃描過濾 -->
+    <string name="library_refresh">重新整理</string>
+    <string name="library_scanning_busy">正在掃描，請稍候</string>
+    <string name="library_count_hidden">已隱藏 %1$d 部</string>
+    <string name="library_count_excluded">已排除 %1$d 個資料夾</string>
+    <string name="library_empty_filtered">沒有可顯示的作品\n已隱藏 %1$d 部 · 已排除 %2$d 個資料夾\n可在設定 › 已排除的資料夾中恢復</string>
+    <string name="browse_exclude_folder">排除此資料夾</string>
+    <string name="browse_exclude_folder_msg">「%1$s」以及其中的所有書都不會再出現在書架。資料夾仍然可以在這裡開啟檢視。</string>
+    <string name="browse_exclude_done">已排除，回到書架後會重新掃描</string>
+    <string name="browse_restore_folder">恢復此資料夾</string>
+    <string name="browse_restore_done">已恢復，回到書架後會自動出現</string>
+    <string name="browse_tag_excluded">已排除</string>
+    <string name="browse_excluded_parent">上層資料夾已排除，請先在設定中恢復上層</string>
+    <string name="settings_excluded_title">已排除的資料夾</string>
+    <string name="settings_excluded_desc">目前書庫生效 %1$d 條。磁碟上的檔案不會被刪除。</string>
+    <string name="settings_excluded_empty">暫無已排除的資料夾</string>
+    <string name="settings_excluded_restore">恢復</string>
+    <string name="settings_excluded_restore_all">全部恢復</string>
+    <string name="settings_excluded_restore_all_confirm">恢復全部 %1$d 個資料夾？</string>
+    <string name="settings_excluded_other_root">其他書庫（不生效）</string>
+    <string name="settings_excluded_missing">路徑不存在</string>
+    <string name="settings_excluded_done">已恢復，回到書架後會自動出現</string>
 
     <!-- 系列頁 -->
     <string name="series_source_package">來源檔：%1$s</string>
@@ -230,4 +253,31 @@
     <string name="diag_decode_label">頁面解碼</string>
     <string name="diag_compat">應用程式視窗比面板細，系統正將畫面放大，所以睇落好模糊。可以去系統設定關閉呢個應用程式嘅相容模式試下。</string>
     <string name="vendor_xiaomi">小米 / 多看</string>
+    <string name="reader_menu_crop">裁剪與留白</string>
+    <string name="crop_book_title">本書裁邊</string>
+    <string name="crop_follow_global">跟隨全域</string>
+    <string name="crop_margin_label">留白（保留部分白邊）</string>
+    <string name="crop_book_clear">清除本書裁邊</string>
+    <string name="crop_book_cleared">已清除本書裁邊</string>
+    <string name="settings_crop_book_hint">按書記憶：喺閱讀頁長按彈出選單，揀「裁剪與留白」，就可以為本書單獨設檔位同留白。</string>
+    <string name="diag_crop_label">裁邊</string>
+    <string name="crop_manual_entry">手動裁剪本頁</string>
+    <string name="crop_manual_restore_page">恢復本頁自動</string>
+    <string name="crop_manual_page_restored">已恢復本頁自動</string>
+    <string name="crop_manual_title">手動裁剪 · 第 %1$d / %2$d 頁</string>
+    <string name="crop_manual_readout">上 %1$d%%　下 %2$d%%　左 %3$d%%　右 %4$d%%</string>
+    <string name="crop_manual_auto">自動檢測</string>
+    <string name="crop_manual_full">整頁</string>
+    <string name="crop_manual_scope_page">僅本頁</string>
+    <string name="crop_manual_scope_all">全書</string>
+    <string name="crop_manual_scope_odd">奇數頁</string>
+    <string name="crop_manual_scope_even">偶數頁</string>
+    <string name="crop_manual_applied">已裁剪：%1$s</string>
+    <string name="crop_manual_no_content">未檢測到可裁的白邊，請手動調整</string>
+    <string name="crop_manual_loading">正在載入預覽…</string>
+    <string name="crop_manual_failed">預覽載入失敗，請返回重試</string>
+    <string name="crop_manual_edge_top">上</string>
+    <string name="crop_manual_edge_bottom">下</string>
+    <string name="crop_manual_edge_left">左</string>
+    <string name="crop_manual_edge_right">右</string>
 </resources>

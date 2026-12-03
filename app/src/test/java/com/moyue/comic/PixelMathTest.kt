@@ -946,6 +946,75 @@ class PixelMathTest {
         }
     }
 
+    // ---------------- 裁边原因码（1.4.0 A3，只贴标签不改判据） ----------------
+
+    @Test
+    fun contentRect_reasonOff() {
+        val px = pageWithMargins(200, 300, 20, 30)
+        val reason = IntArray(1) { -1 }
+        assertNull(PixelMath.contentRect(200, 300, px, level = PixelMath.CropLevel.OFF, reasonOut = reason))
+        assertEquals(PixelMath.CROP_REASON_OFF, reason[0])
+        // 参数非法同样归 off
+        assertNull(PixelMath.contentRect(0, 300, px, reasonOut = reason))
+        assertEquals(PixelMath.CROP_REASON_OFF, reason[0])
+    }
+
+    @Test
+    fun contentRect_reasonGuardOnBlankPage() {
+        // 整页纯白：判不出内容框 → guard
+        val px = IntArray(200 * 300) { argb(255) }
+        val reason = IntArray(1) { -1 }
+        assertNull(PixelMath.contentRect(200, 300, px, reasonOut = reason))
+        assertEquals(PixelMath.CROP_REASON_GUARD, reason[0])
+    }
+
+    @Test
+    fun contentRect_reasonDustStopOnIsolatedDot() {
+        // 白边上一个孤立墨点：扫描停在点上，双轴占比护栏触发，
+        // 停止边墨量稀疏（1 像素）→ dust-stop
+        val w = 200; val h = 300
+        val px = IntArray(w * h) { argb(255) }
+        px[150 * w + 100] = argb(0)
+        val reason = IntArray(1) { -1 }
+        assertNull(PixelMath.contentRect(w, h, px, margin = 0, reasonOut = reason))
+        assertEquals(PixelMath.CROP_REASON_DUST, reason[0])
+    }
+
+    @Test
+    fun contentRect_reasonGuardOnFormedLine() {
+        // 一条贯穿整页的竖线：占比护栏同样触发，但停止列墨量成型
+        // （整列都是墨）→ guard，不是 dust-stop
+        val w = 200; val h = 300
+        val px = IntArray(w * h) { argb(255) }
+        for (y in 0 until h) px[y * w + 100] = argb(0)
+        val reason = IntArray(1) { -1 }
+        assertNull(PixelMath.contentRect(w, h, px, margin = 0, reasonOut = reason))
+        assertEquals(PixelMath.CROP_REASON_GUARD, reason[0])
+    }
+
+    @Test
+    fun contentRect_reasonFullBleed() {
+        // 内容铺满整页：四边都没裁掉 2% 以上 → full-bleed
+        val w = 200; val h = 300
+        val px = pageWithInk(w, h, 0, 0, w, h)
+        val reason = IntArray(1) { -1 }
+        assertNull(PixelMath.contentRect(w, h, px, margin = 0, reasonOut = reason))
+        assertEquals(PixelMath.CROP_REASON_FULL_BLEED, reason[0])
+    }
+
+    @Test
+    fun contentRect_reasonCropped_andResultUnchanged() {
+        // 正常裁边 → cropped；且出参不改变判定结果（与不传出参逐像素一致）
+        val w = 200; val h = 300
+        val px = pageWithMargins(w, h, 20, 30)
+        val reason = IntArray(1) { -1 }
+        val withReason = PixelMath.contentRect(w, h, px, margin = 0, reasonOut = reason)
+        val without = PixelMath.contentRect(w, h, px, margin = 0)
+        assertNotNull(withReason)
+        assertEquals(PixelMath.CROP_REASON_CROPPED, reason[0])
+        assertEquals(without!!.toList(), withReason!!.toList())
+    }
+
     /** 灰度构造一个不透明 ARGB 像素 */
     private fun argb(gray: Int, alpha: Int = 0xFF): Int =
         (alpha shl 24) or (gray shl 16) or (gray shl 8) or gray

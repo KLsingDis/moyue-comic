@@ -46,14 +46,14 @@
     <string name="shelf_menu_import">今すぐ取り込む</string>
     <string name="shelf_menu_pin">先頭に固定</string>
     <string name="shelf_menu_unpin">固定を解除</string>
-    <string name="shelf_menu_remove">本棚から削除</string>
+    <string name="shelf_menu_remove">本棚から削除（開くと戻ります）</string>
     <string name="shelf_pinned_badge">固定</string>
     <string name="shelf_pinned_on">先頭に固定しました</string>
     <string name="shelf_pinned_off">固定を解除しました</string>
     <string name="shelf_reset_done">進捗をリセットしました</string>
     <string name="shelf_remove_title">本棚から削除</string>
-    <string name="shelf_remove_msg">「%1$s」を本棚から削除しますか？端末上のファイルは削除されません。</string>
-    <string name="shelf_remove_done">本棚から削除しました</string>
+    <string name="shelf_remove_msg">「%1$s」を本棚から削除しますか？ディスク上のファイルは削除されず、次に開くと自動で戻ります。</string>
+    <string name="shelf_remove_done">本棚から削除しました。開くと戻ります</string>
 
     <!-- 参照 -->
     <string name="browse_saf_root">許可済みフォルダ</string>
@@ -62,6 +62,29 @@
     <string name="browse_tag_cbr">CBR</string>
     <string name="browse_tag_pdf">PDF</string>
     <string name="browse_tag_other">その他</string>
+
+    <!-- スキャン除外 -->
+    <string name="library_refresh">更新</string>
+    <string name="library_scanning_busy">スキャン中です。お待ちください</string>
+    <string name="library_count_hidden">%1$d 件を非表示</string>
+    <string name="library_count_excluded">%1$d 個のフォルダを除外</string>
+    <string name="library_empty_filtered">表示できる作品がありません\n%1$d 件を非表示 · %2$d 個のフォルダを除外\n設定 › 除外したフォルダ から復元できます</string>
+    <string name="browse_exclude_folder">このフォルダを除外</string>
+    <string name="browse_exclude_folder_msg">「%1$s」とその中の本は本棚に表示されなくなります。フォルダはここから引き続き開けます。</string>
+    <string name="browse_exclude_done">除外しました。本棚に戻ると再スキャンします</string>
+    <string name="browse_restore_folder">このフォルダを復元</string>
+    <string name="browse_restore_done">復元しました。本棚に戻ると再び表示されます</string>
+    <string name="browse_tag_excluded">除外済み</string>
+    <string name="browse_excluded_parent">上位フォルダが除外されています。先に設定で復元してください</string>
+    <string name="settings_excluded_title">除外したフォルダ</string>
+    <string name="settings_excluded_desc">現在のライブラリで %1$d 件が有効です。ディスク上のファイルは削除されません。</string>
+    <string name="settings_excluded_empty">除外したフォルダはありません</string>
+    <string name="settings_excluded_restore">復元</string>
+    <string name="settings_excluded_restore_all">すべて復元</string>
+    <string name="settings_excluded_restore_all_confirm">%1$d 個のフォルダをすべて復元しますか？</string>
+    <string name="settings_excluded_other_root">別のライブラリ（無効）</string>
+    <string name="settings_excluded_missing">パスが見つかりません</string>
+    <string name="settings_excluded_done">復元しました。本棚に戻ると再び表示されます</string>
 
     <!-- シリーズ詳細 -->
     <string name="series_source_package">ソース：%1$s</string>
@@ -230,4 +253,31 @@
     <string name="diag_decode_label">ページ展開</string>
     <string name="diag_compat">アプリのウィンドウがパネルより小さいため、システムが画面を拡大しており、ぼやけて見えます。システム設定でこのアプリの互換モードをオフにしてみてください。</string>
     <string name="vendor_xiaomi">Xiaomi / Duokan</string>
+    <string name="reader_menu_crop">トリミングと余白</string>
+    <string name="crop_book_title">この本のトリミング</string>
+    <string name="crop_follow_global">全体設定に従う</string>
+    <string name="crop_margin_label">余白（白い縁を少し残す）</string>
+    <string name="crop_book_clear">この本の設定を消去</string>
+    <string name="crop_book_cleared">この本のトリミング設定を消去しました</string>
+    <string name="settings_crop_book_hint">本ごとの記憶：読書画面で長押し→「トリミングと余白」から、本ごとにレベルと余白を設定できます。</string>
+    <string name="diag_crop_label">トリミング</string>
+    <string name="crop_manual_entry">このページを手動で裁ち落とし</string>
+    <string name="crop_manual_restore_page">このページを自動に戻す</string>
+    <string name="crop_manual_page_restored">このページを自動に戻しました</string>
+    <string name="crop_manual_title">手動裁ち落とし · %1$d / %2$d ページ</string>
+    <string name="crop_manual_readout">上 %1$d%%　下 %2$d%%　左 %3$d%%　右 %4$d%%</string>
+    <string name="crop_manual_auto">自動検出</string>
+    <string name="crop_manual_full">ページ全体</string>
+    <string name="crop_manual_scope_page">このページのみ</string>
+    <string name="crop_manual_scope_all">書籍全体</string>
+    <string name="crop_manual_scope_odd">奇数ページ</string>
+    <string name="crop_manual_scope_even">偶数ページ</string>
+    <string name="crop_manual_applied">裁ち落とし：%1$s</string>
+    <string name="crop_manual_no_content">裁ち落とせる余白が見つかりません。手動で調整してください</string>
+    <string name="crop_manual_loading">プレビューを読み込み中…</string>
+    <string name="crop_manual_failed">プレビューを読み込めませんでした。戻って再試行してください</string>
+    <string name="crop_manual_edge_top">上</string>
+    <string name="crop_manual_edge_bottom">下</string>
+    <string name="crop_manual_edge_left">左</string>
+    <string name="crop_manual_edge_right">右</string>
 </resources>

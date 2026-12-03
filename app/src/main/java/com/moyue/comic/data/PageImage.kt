@@ -31,12 +31,16 @@ object PageImage {
      *
      * [cuts] 是**最终位图**坐标里的段起始行（`[0, c1, …]`，末段隐含到页底）。
      * 只有一个元素即单段（整页装得下，或找不到安全切点）。
+     *
+     * [cropNote] 裁边诊断（1.4.0）：`off` / `manual` / `full-bleed` / `dust-stop` /
+     * `guard` / `cropped L×T×R×B`（解码位图像素），给设置页诊断面板读。
      */
     data class Result(
         val bitmap: Bitmap?,
         val cropped: Boolean,
         val sharpenMs: Long = 0L,
-        val cuts: IntArray = intArrayOf(0)
+        val cuts: IntArray = intArrayOf(0),
+        val cropNote: String = "off"
     )
 
     /**
@@ -45,6 +49,8 @@ object PageImage {
      * @param crop 裁边档位；`OFF` 表示不裁
      * @param fitWidth true = 适应宽度（高度可超出 boxH，由 ImageView 支持上下拖动）
      * @param sharpen 锐化档位；只有真的降过采样时才执行，见 [PixelMath.shouldSharpen]
+     * @param manual 手动框（整页比例，见 [CropConfig]）；非空跳过自动检测与留白
+     * @param marginPct 留白百分比：每边保留检测白边宽的 p%，只作用于自动档
      */
     fun prepare(
         decoded: Bitmap?,
@@ -52,7 +58,9 @@ object PageImage {
         boxH: Int,
         crop: PixelMath.CropLevel,
         fitWidth: Boolean = false,
-        sharpen: PixelMath.SharpenLevel = PixelMath.SharpenLevel.OFF
+        sharpen: PixelMath.SharpenLevel = PixelMath.SharpenLevel.OFF,
+        manual: FloatArray? = null,
+        marginPct: Int = 0
     ): Result {
         var bmp = decoded
         if (bmp == null || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
@@ -65,11 +73,15 @@ object PageImage {
         val srcW = bmp.width
 
         var cropped = false
-        if (crop != PixelMath.CropLevel.OFF) {
-            val rect = detectContent(bmp, crop)
-            if (rect != null) {
+        var cropNote = "off"
+        if (manual != null) {
+            // 手动框：用户明确意志优先，跳过自动检测与留白（方案 §6.4）。
+            // 比例映射 O(1)，比自动档省掉 360×540 的检测扫描。
+            cropNote = "manual"
+            val px = CropConfig.fractionToPx(manual, bmp.width, bmp.height)
+            if (px != null && (px[0] > 0 || px[1] > 0 || px[2] < bmp.width || px[3] < bmp.height)) {
                 val cut = try {
-                    Bitmap.createBitmap(bmp, rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
+                    Bitmap.createBitmap(bmp, px[0], px[1], px[2] - px[0], px[3] - px[1])
                 } catch (e: Throwable) {
                     null
                 }
@@ -77,6 +89,40 @@ object PageImage {
                     recycleQuietly(bmp)
                     bmp = cut
                     cropped = true
+                }
+            }
+        } else if (crop != PixelMath.CropLevel.OFF) {
+            val reason = IntArray(1)
+            var rect = detectContent(bmp, crop, reason)
+            if (rect != null) {
+                // 留白只外扩（单调安全）：在保护边叠加后的 rect 上按检测白边宽保留 p%
+                if (marginPct > 0) {
+                    val bands = CropConfig.marginBands(rect, bmp.width, bmp.height)
+                    rect = CropConfig.applyMargin(rect, bands, marginPct, bmp.width, bmp.height)
+                }
+                if (rect[0] == 0 && rect[1] == 0 && rect[2] == bmp.width && rect[3] == bmp.height) {
+                    cropNote = "full-bleed"    // 留白扩回整页，等于没裁
+                } else {
+                    val cut = try {
+                        Bitmap.createBitmap(bmp, rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
+                    } catch (e: Throwable) {
+                        null
+                    }
+                    if (cut != null && cut !== bmp) {
+                        recycleQuietly(bmp)
+                        bmp = cut
+                        cropped = true
+                        cropNote = "cropped ${rect[0]}×${rect[1]}×${rect[2]}×${rect[3]}"
+                    } else {
+                        cropNote = "guard"
+                    }
+                }
+            } else {
+                cropNote = when (reason[0]) {
+                    PixelMath.CROP_REASON_DUST -> "dust-stop"
+                    PixelMath.CROP_REASON_FULL_BLEED -> "full-bleed"
+                    PixelMath.CROP_REASON_GUARD -> "guard"
+                    else -> "off"
                 }
             }
         }
@@ -121,7 +167,7 @@ object PageImage {
         } else {
             0L
         }
-        return Result(bmp, cropped, sharpenMs, cuts)
+        return Result(bmp, cropped, sharpenMs, cuts, cropNote)
     }
 
     /**
@@ -224,8 +270,13 @@ object PageImage {
     /**
      * 在缩略图上找内容框，再映射回原图坐标。
      * 缩略图上误判 1px ≈ 原图 3~4px，用 margin 兜住，避免切掉贴边描边。
+     * [reasonOut] 透传给 [PixelMath.contentRect] 贴退出原因标签（诊断用，不改判据）。
      */
-    private fun detectContent(bmp: Bitmap, level: PixelMath.CropLevel): IntArray? {
+    private fun detectContent(
+        bmp: Bitmap,
+        level: PixelMath.CropLevel,
+        reasonOut: IntArray? = null
+    ): IntArray? {
         val scale = if (bmp.width > SCAN_W) bmp.width.toFloat() / SCAN_W else 1f
         val tw = max(1, (bmp.width / scale).toInt())
         val th = max(1, (bmp.height / scale).toInt())
@@ -234,6 +285,7 @@ object PageImage {
             if (tw == bmp.width && th == bmp.height) bmp
             else Bitmap.createScaledBitmap(bmp, tw, th, true)
         } catch (e: Throwable) {
+            reasonOut?.set(0, PixelMath.CROP_REASON_GUARD)
             return null
         }
 
@@ -245,9 +297,13 @@ object PageImage {
             false
         }
         if (thumb !== bmp) recycleQuietly(thumb)
-        if (!ok) return null
+        if (!ok) {
+            reasonOut?.set(0, PixelMath.CROP_REASON_GUARD)
+            return null
+        }
 
-        val r = PixelMath.contentRect(tw, th, px, margin = 1, level = level) ?: return null
+        val r = PixelMath.contentRect(tw, th, px, margin = 1, level = level, reasonOut = reasonOut)
+            ?: return null
 
         val marginPx = max(2, (scale * 2).toInt())
         val left = ((r[0] * scale).toInt() - marginPx).coerceIn(0, bmp.width - 1)

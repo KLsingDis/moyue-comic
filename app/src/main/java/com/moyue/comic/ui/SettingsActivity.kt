@@ -383,6 +383,11 @@ class SettingsActivity : AppCompatActivity() {
             kchips.addView(c, lp)
         }
         content.addView(kchips)
+        content.addView(mkSpace(6))
+        content.addView(mkText(
+            getString(com.moyue.comic.R.string.settings_crop_book_hint),
+            11f, false, INK2
+        ))
 
         content.addView(mkSpace(14))
         content.addView(mkText(getString(com.moyue.comic.R.string.settings_sharpen), 13f, true, INK))
@@ -510,7 +515,8 @@ class SettingsActivity : AppCompatActivity() {
                 "${Build.MANUFACTURER} ${Build.MODEL} · ${EinkRefresh.vendorName(this)}",
             getString(com.moyue.comic.R.string.diag_refresh_label) to
                 if (EinkRefresh.hasVendorApi()) "OK" else "fallback",
-            getString(com.moyue.comic.R.string.diag_decode_label) to ReaderStats.describe()
+            getString(com.moyue.comic.R.string.diag_decode_label) to ReaderStats.describe(),
+            getString(com.moyue.comic.R.string.diag_crop_label) to ReaderStats.lastCropNote
         )
         for ((label, value) in diagLines) {
             content.addView(mkSpace(4))
