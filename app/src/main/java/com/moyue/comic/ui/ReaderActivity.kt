@@ -428,6 +428,13 @@ class ReaderActivity : AppCompatActivity() {
             }
             // 不显式 recycle 上一张：交给 GC，避免绘制中的位图被回收导致崩溃
             current = bmp
+            // 关键：setImageBitmap 会把位图包成 BitmapDrawable，按其内部
+            // 「targetDensity(=displayMetrics.densityDpi) / bitmap.density」缩放后再
+            // 交给 MATRIX 矩阵。本机 densityDpi=300 而解码位图默认密度是
+            // ro.sf.lcd_density=212 → 画面被放大 1.415 倍，右列与底部被裁掉，
+            // 且任意倍率双线性放大把细线重采样糊。把位图密度改写成显示密度，
+            // 比值恒为 1，绘制退回 1:1 贴图。
+            bmp.setDensity(resources.displayMetrics.densityDpi)
             image.setImageBitmap(bmp)
             applyMatrix(bmp, box)
             applyContrast()
