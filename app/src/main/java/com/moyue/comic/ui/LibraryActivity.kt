@@ -28,6 +28,7 @@ import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.ProgressStore
 import com.moyue.comic.data.SafIndexer
 import com.moyue.comic.data.SafScanner
+import com.moyue.comic.data.ScanFilter
 import com.moyue.comic.model.VirtualSeries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -94,6 +95,25 @@ class LibraryActivity : AppCompatActivity() {
         root.setBackgroundColor(PAPER)
 
         val header = mkHeader(getString(com.moyue.comic.R.string.library_title))
+        val refreshBtn = mkText(getString(com.moyue.comic.R.string.library_refresh), 13f, false, INK)
+        refreshBtn.setPadding(dp(10), dp(6), dp(10), dp(6))
+        refreshBtn.setBackgroundColor(CHIP)
+        refreshBtn.setOnClickListener {
+            if (scanning) {
+                Toast.makeText(
+                    this, com.moyue.comic.R.string.library_scanning_busy, Toast.LENGTH_SHORT
+                ).show()
+                return@setOnClickListener
+            }
+            // 显式刷新：作废快照，强制重新扫盘（新放进去的包不用重启进程）
+            scanned = false
+            loadedSig = ""
+            ensureLoaded()
+        }
+        header.addView(refreshBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(8) })
+
         toggleBtn = mkText(
             getString(if (grid) com.moyue.comic.R.string.library_view_list else com.moyue.comic.R.string.library_view_grid),
             13f, false, INK
@@ -231,7 +251,9 @@ class LibraryActivity : AppCompatActivity() {
         val th = Prefs.threshold(this)
         val saf = SafScanner.isSafRoot(rootPath)
         val lazyScan = saf && Prefs.lazyImport(this)
-        val sig = "$rootPath|$vOn|$th|$lazyScan"
+        val excluded = Prefs.excludedKeysFor(this, rootPath)
+        // 名单摘要进签名：排除/恢复后回到书架，sig 变化即触发重扫
+        val sig = "$rootPath|$vOn|$th|$lazyScan|${ScanFilter.digest(excluded)}"
 
         statusView.text = when {
             !saf -> rootPath
@@ -243,17 +265,76 @@ class LibraryActivity : AppCompatActivity() {
             // 内存快照：重排 + 重画进度，一次磁盘 IO 都不做
             adapter.grid = grid
             adapter.submit(applyShelf(snapshot))
-            emptyView.visibility = if (adapter.itemCount == 0) View.VISIBLE else View.GONE
-            statusView.text = countText(adapter.itemCount, rootPath, saf, lazyScan)
+            updateShelfSummary(rootPath, saf, lazyScan, excluded.size)
             return
         }
-        scanNow(rootPath, vOn, th, saf, lazyScan, sig)
+        scanNow(rootPath, vOn, th, saf, lazyScan, excluded, sig)
     }
 
-    private fun countText(n: Int, rootPath: String, saf: Boolean, lazyScan: Boolean): String = when {
-        saf && lazyScan -> getString(com.moyue.comic.R.string.library_lazy_count, n)
-        saf -> getString(com.moyue.comic.R.string.library_saf_count, n)
-        else -> getString(com.moyue.comic.R.string.library_file_count, rootPath, n)
+    private fun countText(
+        n: Int,
+        rootPath: String,
+        saf: Boolean,
+        lazyScan: Boolean,
+        hidden: Int,
+        excluded: Int
+    ): String {
+        val base = when {
+            saf && lazyScan -> getString(com.moyue.comic.R.string.library_lazy_count, n)
+            saf -> getString(com.moyue.comic.R.string.library_saf_count, n)
+            else -> getString(com.moyue.comic.R.string.library_file_count, rootPath, n)
+        }
+        val parts = ArrayList<String>(2)
+        if (hidden > 0) parts.add(getString(com.moyue.comic.R.string.library_count_hidden, hidden))
+        if (excluded > 0) parts.add(getString(com.moyue.comic.R.string.library_count_excluded, excluded))
+        return if (parts.isEmpty()) base else base + " · " + parts.joinToString(" · ")
+    }
+
+    /**
+     * 「从书架移除」的包数。
+     *
+     * 有扫描结果时按 `packageId` 与结果求交集去重（同一包拆出的多本只算一部）；
+     * 书库为空时退回名单大小，避免「全部被隐藏」时显示 0。
+     */
+    private fun hiddenPackageCount(): Int {
+        val hidden = Prefs.hidden(this)
+        if (hidden.isEmpty()) return 0
+        if (snapshot.isEmpty()) return hidden.size
+        return snapshot.asSequence()
+            .map { it.packageId }
+            .filter { it in hidden }
+            .distinct()
+            .count()
+    }
+
+    private fun updateShelfSummary(
+        rootPath: String,
+        saf: Boolean,
+        lazyScan: Boolean,
+        excludedCount: Int
+    ) {
+        val n = adapter.itemCount
+        val hidden = hiddenPackageCount()
+        statusView.text = countText(n, rootPath, saf, lazyScan, hidden, excludedCount)
+        val filtered = hidden > 0 || excludedCount > 0
+        val openSettings = { _: View ->
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        statusView.setOnClickListener(if (filtered) openSettings else null)
+
+        if (n == 0) {
+            emptyView.visibility = View.VISIBLE
+            emptyView.text = if (filtered)
+                getString(
+                    com.moyue.comic.R.string.library_empty_filtered, hidden, excludedCount
+                )
+            else
+                getString(com.moyue.comic.R.string.library_empty)
+            emptyView.setOnClickListener(if (filtered) openSettings else null)
+        } else {
+            emptyView.visibility = View.GONE
+            emptyView.setOnClickListener(null)
+        }
     }
 
     private fun scanNow(
@@ -262,6 +343,7 @@ class LibraryActivity : AppCompatActivity() {
         th: String,
         saf: Boolean,
         lazyScan: Boolean,
+        excluded: Set<String>,
         sig: String
     ) {
         if (scanning) return
@@ -276,8 +358,8 @@ class LibraryActivity : AppCompatActivity() {
         scanJob = lifecycleScope.launch {
             val started = System.currentTimeMillis()
             val list = withContext(Dispatchers.IO) {
-                if (saf) SafScanner.scan(this@LibraryActivity, rootPath, vOn, th, lazyScan)
-                else ArchiveEngine.scan(File(rootPath), vOn, th)
+                if (saf) SafScanner.scan(this@LibraryActivity, rootPath, vOn, th, lazyScan, excluded)
+                else ArchiveEngine.scan(File(rootPath), vOn, th, excluded = excluded)
             }
             scanning = false
             if (isFinishing || isDestroyed) return@launch
@@ -285,9 +367,6 @@ class LibraryActivity : AppCompatActivity() {
             scanned = true
             loadedSig = sig
             skeleton.visibility = View.GONE
-            adapter.grid = grid
-            adapter.submit(applyShelf(list))
-            emptyView.visibility = if (adapter.itemCount == 0) View.VISIBLE else View.GONE
             val ms = (System.currentTimeMillis() - started).coerceAtMost(600_000)
             Analytics.log(
                 this@LibraryActivity, "scan_finish",
@@ -295,7 +374,8 @@ class LibraryActivity : AppCompatActivity() {
                 "mode" to (if (saf) (if (lazyScan) "saf_lazy" else "saf") else "file"),
                 "ok" to list.isNotEmpty()
             )
-            statusView.text = countText(adapter.itemCount, rootPath, saf, lazyScan)
+            // 扫描期间名单/根被改过就再扫一次；没变则这里只刷计数与空态
+            ensureLoaded()
             consumePending()
         }
     }
@@ -366,9 +446,8 @@ class LibraryActivity : AppCompatActivity() {
             analyticsLogImport(list, ms)
             // 快照也要跟着换，否则从阅读器回来又把占位卡画回去
             snapshot = snapshot.filter { it.packageId != s.packageId } + list
-            adapter.submit(applyShelf(snapshot))
+            ensureLoaded()
             emptyView.visibility = View.GONE
-            statusView.text = getString(com.moyue.comic.R.string.library_lazy_count, adapter.itemCount)
             val single = ArchiveEngine.directReadTarget(list)
             if (single != null) {
                 startActivity(ArchiveRouter.readIntent(this, single, ArchiveRouter.startIndexOf(this, single)))
@@ -460,9 +539,9 @@ class LibraryActivity : AppCompatActivity() {
             .setMessage(getString(com.moyue.comic.R.string.shelf_remove_msg, displaySeriesTitle(s.title)))
             .setPositiveButton(com.moyue.comic.R.string.shelf_menu_remove) { _, _ ->
                 Prefs.hide(this, s.packageId)
-                snapshot = snapshot.filter { it.packageId != s.packageId }
-                adapter.submit(applyShelf(adapter.items))
-                emptyView.visibility = if (adapter.itemCount == 0) View.VISIBLE else View.GONE
+                // 快照保留原始扫描结果：计数要按 hidden ∩ 结果求交集，
+                // 这里直接删掉会让「已隐藏 N 部」归零。
+                ensureLoaded()
                 Toast.makeText(this, com.moyue.comic.R.string.shelf_remove_done, Toast.LENGTH_SHORT).show()
                 Analytics.log(this, "shelf_remove", "fmt" to s.format)
             }

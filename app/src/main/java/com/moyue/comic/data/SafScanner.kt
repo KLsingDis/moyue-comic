@@ -97,20 +97,30 @@ object SafScanner {
     }
 
     /** 递归收集 SAF 树里所有可读的包/PDF（只读元数据，不复制） */
-    fun walkReadable(ctx: Context, treeUri: String, maxDepth: Int = 6): List<SafNode> {
+    fun walkReadable(
+        ctx: Context,
+        treeUri: String,
+        maxDepth: Int = 6,
+        excluded: Set<String> = emptySet()
+    ): List<SafNode> {
         val out = ArrayList<SafNode>()
-        walk(ctx, treeUri, "", 0, maxDepth, out)
+        walk(ctx, treeUri, "", 0, maxDepth, out, excluded)
         return out
     }
 
     private fun walk(
         ctx: Context, treeUri: String, relPath: String,
-        depth: Int, maxDepth: Int, out: MutableList<SafNode>
+        depth: Int, maxDepth: Int, out: MutableList<SafNode>,
+        excluded: Set<String>
     ) {
         if (depth > maxDepth) return
         for (n in listChildren(ctx, treeUri, relPath)) {
-            if (n.isDir) walk(ctx, treeUri, n.relPath, depth + 1, maxDepth, out)
-            else if (isReadableName(n.name)) out.add(n)
+            if (n.isDir) {
+                if (n.uri.toString() in excluded) continue
+                walk(ctx, treeUri, n.relPath, depth + 1, maxDepth, out, excluded)
+            } else if (isReadableName(n.name)) {
+                out.add(n)
+            }
         }
     }
 
@@ -194,12 +204,13 @@ object SafScanner {
         treeUri: String,
         virtualSeriesOn: Boolean,
         threshold: String,
-        lazy: Boolean = false
+        lazy: Boolean = false,
+        excluded: Set<String> = emptySet()
     ): List<VirtualSeries> {
-        if (lazy) return scanLazy(ctx, treeUri)
+        if (lazy) return scanLazy(ctx, treeUri, excluded)
 
         val out = ArrayList<VirtualSeries>()
-        for (node in walkReadable(ctx, treeUri)) {
+        for (node in walkReadable(ctx, treeUri, excluded = excluded)) {
             val local = materialize(ctx, node) ?: continue
             try {
                 out.addAll(
@@ -222,9 +233,13 @@ object SafScanner {
      * 时间成本从「与库里总量成正比」降到「与包数量成正比」——对几十 GB 的囤积库是数量级差别。
      * 已经导入过索引过的包从 [SafIndexer] 的内存缓存取，回书架不会退回占位。
      */
-    fun scanLazy(ctx: Context, treeUri: String): List<VirtualSeries> {
+    fun scanLazy(
+        ctx: Context,
+        treeUri: String,
+        excluded: Set<String> = emptySet()
+    ): List<VirtualSeries> {
         val out = ArrayList<VirtualSeries>()
-        for (node in walkReadable(ctx, treeUri)) {
+        for (node in walkReadable(ctx, treeUri, excluded = excluded)) {
             val pid = ArchiveEngine.safPackageId(node.uri.toString())
             val hit = SafIndexer.cached(pid)
             if (hit != null) out.addAll(hit) else out.add(placeholder(node, pid))

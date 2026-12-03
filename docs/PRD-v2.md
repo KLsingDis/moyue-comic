@@ -12,6 +12,7 @@
 
 | 日期 | 版本 | 改了什么 | 影响谁 |
 |---|---|---|---|
+| 2026-12-03 | v3.2 | **1.4.0 自动/手动裁剪与 1.4.1 扫描过滤落地**。①裁剪：`CropStore` 按书记忆档位与留白（0/5/10/20%，只扩不缩）、`CropConfig` 优先级 `本页 > 奇数/偶数页 > 全部 > 本书档位 > 全局`、手动编辑器（整页预览 + 框线 overlay + 步进 + 四作用域，框存整页比例）、诊断原因码（off/manual/full-bleed/dust-stop/guard/cropped）；全局默认仍 off，Crop 2.0 判据不动。②扫描过滤：目录级黑名单（文件绝对路径 / SAF document uri），`ArchiveEngine` 与 `SafScanner` 直接剪枝；浏览页长按排除、书架计数「已排除 M 个文件夹」、设置页逐条/全部恢复；名单存 `Prefs` StringSet，换根不清只对当前根生效；单本仍沿用「移除记录」。③两者都不联网、不上传路径 | 墨水屏用户、囤积者、开发 |
 | 2026-12-03 | v3.1 | **裁边/分页现状同步（1.3.5–1.3.9 已实现）+ 自动与手动裁剪方案（1.4.0 候选，未实现）**。已实现部分：①裁边判据从 v3.0 的「99% 允差 + 单边 15% 上限」演进为 **Crop 2.0**（环带 p90 自适应纸色阈值 `T=clamp(P−8,232,250)`、标准档 8 邻域剔孤立点、双轴内容占比护栏 50%/35%、零容忍扫描、检测缩略图 360 宽），**默认 off**、key `render_crop_v2`（1.3.5 换 key 作废旧值）；②适应宽度溢出改**安全切点分页**（1.3.8 白沟吸附 → 1.3.9 只切横贯整幅宽的纸白带/面板横框线，DP 选段，无切点整页缩小下限 0.667，段号随页持久化）；③`setImageBitmap` 前 `setDensity`（1.3.7 密度放大根因修复）。方案部分（详见 `docs/自动与手动裁剪方案-v1.md`，状态**方案已确认，待实现**）：④按书裁边记忆（CropStore，长按菜单「裁剪与留白」）；⑤留白四档（0/5/10/20%，自动检测白边的保留比例，只扩不缩）；⑥手动裁剪编辑器（静态预览 + 步进 + 四作用域，框存**整页比例**非像素）；⑦裁边诊断原因码（full-bleed / dust-stop / guard / manual）。**不改** Crop 2.0 判据与灰尘边界（复盘决定）、**不改**全局默认 off | 墨水屏用户、囤积者、开发 |
 | 2026-12-03 | v3.0 | **入口重构 + 裁边保守化（1.3.4）**：①**裁边误裁**——旧 `contentRect` 是包围盒 + 整行均值判白，浅色网点行会被判成白边并**一路扫到底**，真机上表现为「左下侧少了一小截」。改为**逐边独立向内扫描 + 逐行计数判白**（某行 ≥99% 纸白才算白边，碰到第一条非白行/列立刻停），外加单边上限 15%、最小保留面积 60% 两道护栏；档位从 boolean 改为「关闭 / 保守 / 标准」三档，**默认保守**，旧 `true → 标准`、`false → 关闭`。②**删掉包内文件树**——`ArchiveTreeActivity`、`needsTreeEntry`、`Prefs.enterArchiveTree` 与设置项全部删除，浏览页行标签统一「打开」。③**统一路由**：新增 `ui/ArchiveRouter.kt` 作为唯一点击分岔口，单本直读阅读器（带进度）、多作品进封面网格、纯包中包进网格（卡片是内层包）、开不出来进错误页。④**多作品改封面网格**：`WorksGridActivity`（3 列）替代文件树，封面 + 标题 + 页数/进度，内层包按需解出（`SubArchiveCache`，单包 200MB 上限、512MB LRU）。⑤**长按菜单**：阅读页（跳页/书签/标记已读/画质/切栏/退出）、书架卡片（继续读/从头读/重置进度/详情/置顶/移除记录）。⑥**书架加载态**：静态文字 + 灰底骨架卡，不转圈；参数未变时走内存快照不碰磁盘 | 全部用户、开发 |
 | 2026-12-03 | v2.9 | **真机二轮反馈两项修复**：①**进度丢**——只挂 `onPause` + `SharedPreferences.apply()`（异步刷盘）挡不住小米阅读器上「快速退出直接杀进程」，改为 `onStop`/`onPause`/`onDestroy` 三处兜底并走 `commit()` 同步写，翻页节流从 3s 收紧到 1s；②**点压缩包默认直读**——原来「进包内文件树」是全局开关，单行本也被迫多点一层。改为点击时探测：**只有包里还有子压缩包 / 拆出多个作品 / `workCount>1`** 才进 `ArchiveTreeActivity`，否则直接进系列页开读；列表行标签统一为「打开」（判定必须开包，不能放进列表渲染） | 墨水屏用户、囤积者 |
@@ -561,7 +562,7 @@ Then  20% 的框包含 0% 的框（只少裁不多裁）；内容框逐像素不
 
 差异化取舍与指标口径详见 `墨阅漫画-竞品分析-v1.md`。核心结论：靠"把大包变成有序作品库"取胜；必须对齐"不落地解压 + 墨水屏三件套 + 前后页缓存"；明确不做"在线源/云同步/解压重打包/智能聚类"。
 
-## 附录 D 开发落地映射（v3.1 · Android 工程 `moyue-comic/` app 1.3.9；方案行标「未实现」）
+## 附录 D 开发落地映射（v3.2 · Android 工程 `moyue-comic/` app 1.4.1）
 
 | PRD 要求 | 代码位置 | 说明 |
 |---|---|---|
@@ -572,15 +573,18 @@ Then  20% 的框包含 0% 的框（只少裁不多裁）；内容框逐像素不
 | 包中包识别/解出 | `data/ArchiveEngine.kt` `hasInnerArchives()` / `innerArchives()` / `extractEntry()` | 只读中央目录/头部；`RarEngine.Handle.headerSize` / `openStream` |
 | ~~包内文件树（U3）~~ | ~~`ui/ArchiveTreeActivity.kt`~~ | **v3.0 已删除**（连同 `needsTreeEntry` / `Prefs.enterArchiveTree` / 设置项 / 6 条 `tree_*` 文案） |
 | 裁边三档（6.5，v3.1 现状） | `data/PixelMath.kt` `CropLevel` + `contentRect` + `paperThreshold` + `inkMask` | Crop 2.0：零容忍 `rowBlank`/`colBlank`、环带 p90 自适应阈值、标准档 8 邻域剔孤立点、双轴占比护栏（50%/35%）；默认 off，key `render_crop_v2` |
-| 裁边落地与缩略图扫描（v3.1 现状） | `data/PageImage.kt` `prepare(crop, fitWidth)` / `detectContent` | 缩略图 **`SCAN_W=360`** 找内容框再映射回解码位图，保护边 = 缩略图 1px + 原图 `max(2, scale×2)`px |
+| 裁边落地与缩略图扫描（v3.1 现状） | `data/PageImage.kt` `prepare(crop, fitWidth, manual, marginPct)` / `detectContent` | 缩略图 **`SCAN_W=360`** 找内容框再映射回解码位图，保护边 = 缩略图 1px + 原图 `max(2, scale×2)`px；手动框命中时跳过检测 |
 | 安全切点分页（6.5，v3.1 现状） | `data/PixelMath.kt` `gutterBands` / `segmentStarts` / `pageCuts` + `data/PageImage.kt` `fitChunks` | 切点在**裁边后**位图上算；候选仅横贯整幅宽的纸白带/面板横框线，DP 选段；无切点整页缩小（`SEG_MIN_SCALE=0.667`）；段号随页持久化（`ProgressStore` `s`） |
 | 密度钉死（6.5，v3.1 现状） | `ui/ReaderActivity.kt` `render()` | `setImageBitmap` 前 `bmp.setDensity(displayMetrics.densityDpi)`，全工程唯一贴图点（1.3.7 根因修复） |
-| 【v3.1 方案】按书裁边存储 | 新增 `data/CropStore.kt`（**未实现**） | 仿 BookmarkStore：`moyue_crop` 单 JSON + 缓存 + `commit()`；键 `pkg:seriesId`；schema `{lvl,mar,all,odd,even,p:{}}`；损坏回退全局 |
-| 【v3.1 方案】比例/留白/优先级数学 | `data/PixelMath.kt` 增 `CropConfig`（**未实现**） | `resolve(json,page,global)` / `applyMargin(rect,bands,pct)` / `fractionToPx` / `sig()`，纯 JVM 可单测 |
-| 【v3.1 方案】管线接入 | `data/PageImage.kt` `prepare(..., manual, marginPct)`（**未实现**） | manual 非空按比例裁切跳过检测；留白在检测结果上外扩；顺序不变：裁边→适配→分页→锐化 |
-| 【v3.1 方案】手动编辑器 + 本书对话框 | 新增 `ui/CropEditorDialog.kt` + `ui/ReaderActivity.kt` `showCropBookDialog()`（**未实现**） | 静态预览 + 2px INK 框线 overlay + 步进/作用域 chips；尺寸全走 `dp()/sp()`；长按菜单增「裁剪与留白」 |
-| 【v3.1 方案】渲染签名 / 段号重置 / 预取 | `ui/ReaderActivity.kt` `renderSignature` / `render` / `startPrefetch`（**未实现**） | 签名追加按页解析的配置；应用/清除时 `restoreSeg=-1, segIndex=0`；预取按下一页解析 |
-| 【v3.1 方案】裁边诊断原因码 | `data/PixelMath.kt` `contentRect` 出参 + `ui/ReaderStats.kt` `lastCropNote`（**未实现**） | off/manual/full-bleed/dust-stop/guard/cropped；不改判据只补退出分支标签；设置页诊断面板加行 |
+| 按书裁边存储（1.4.0） | `data/CropStore.kt` | `moyue_crop` 单 JSON + 内存缓存 + `commit()`；键 `pkg:seriesId`；schema `{lvl,mar,all,odd,even,p:{}}`；损坏回退全局；`setRect([0,0,1,1])` 等价删除 |
+| 比例/留白/优先级数学（1.4.0） | `data/CropConfig.kt`（纯 JVM） | `resolve()` / `applyMargin()` / `fractionToPx()` / `clampFractions()` / `sig()`；`Resolved.manualScope` 供编辑器预选作用域 |
+| 管线接入（1.4.0） | `data/PageImage.kt` `prepare(manual, marginPct)` | 手动框命中跳过检测与留白；未命中走档位检测后外扩留白；顺序不变：裁边→适配→分页→锐化 |
+| 渲染签名 / 段号重置 / 预取（1.4.0） | `ui/ReaderActivity.kt` `renderSignature` / `render` / `startPrefetch` | 签名追加 `level\|margin\|rect`；应用/清除时 `restoreSeg=-1, segIndex=0`；预取按下一页解析配置 |
+| 手动编辑器 + 本书对话框（1.4.0） | `ui/CropEditorDialog.kt` + `ui/ReaderActivity.kt` `showCropBookDialog()` | 全屏 Dialog、整页预览不裁边、框线 overlay + 边中点拖动（抬手落定）；步进/作用域 chips；应用后 `restoreSeg=-1, segIndex=0` |
+| 裁边诊断原因码（1.4.0） | `data/PixelMath.kt` `contentRect` 出参 + `ui/ReaderStats.kt` `lastCropNote` | off/manual/full-bleed/dust-stop/guard/cropped；设置页诊断面板「裁边」行 |
+| 目录级扫描过滤（1.4.1） | `data/ScanFilter.kt` + `data/ArchiveEngine.kt` + `data/SafScanner.kt` | 黑名单存 `(root, key)`；文件模式绝对路径、SAF document uri；`collect`/`walk` 直接剪枝（真剪枝，不扫再滤）；文件模式也跳 `.` 开头目录 |
+| 扫描过滤 UI（1.4.1） | `ui/BrowseActivity.kt` + `ui/LibraryActivity.kt` + `ui/SettingsActivity.kt` | 浏览页长按排除/恢复并标「· 已排除」；书架计数「已排除 M 个文件夹」+ 刷新 chip；设置页名单逐条/全部恢复 + 空态 + 其他书库分组 |
+
 | 书架长按菜单 + 加载骨架 | `ui/LibraryActivity.kt` | `showMenu()` / `confirmRemove()` / `buildSkeleton()`；快照复用靠 `scanned` + `loadedSig` |
 | 阅读页长按菜单 + 书签 | `ui/ReaderActivity.kt` + `data/BookmarkStore.kt` | `installZone` 自管触摸协议（550ms 计时），`showPageMenu()`；书签按 `pkg:seriesId` 存 JSON 数组 |
 | 置顶 / 隐藏记录 | `data/Prefs.kt` `pinned` / `hidden` | 「从书架移除」= hide，**不动磁盘**；再次点包自动 `unhide` |

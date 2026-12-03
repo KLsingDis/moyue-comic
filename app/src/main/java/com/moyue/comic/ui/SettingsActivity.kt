@@ -26,6 +26,7 @@ import com.moyue.comic.data.PixelMath
 import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.RarVolumes
 import com.moyue.comic.data.SafScanner
+import com.moyue.comic.data.ScanFilter
 import com.moyue.comic.data.SubArchiveCache
 import com.moyue.comic.data.UiScale
 
@@ -194,6 +195,74 @@ class SettingsActivity : AppCompatActivity() {
             getString(com.moyue.comic.R.string.settings_saf_tip),
             11f, false, INK2
         ))
+
+        // 已排除的文件夹：整棵目录不参与扫描，逐条/全部恢复
+        content.addView(mkSpace(20))
+        content.addView(mkLine())
+        content.addView(mkSpace(12))
+        val libRoot = Prefs.libraryRoot(this)
+        val curRoot = ScanFilter.normalize(libRoot)
+        val activeKeys = Prefs.excludedKeysFor(this, libRoot)
+        content.addView(mkText(
+            getString(com.moyue.comic.R.string.settings_excluded_title), 14f, true, INK
+        ))
+        content.addView(mkSpace(4))
+        content.addView(mkText(
+            getString(com.moyue.comic.R.string.settings_excluded_desc, activeKeys.size),
+            11f, false, INK2
+        ))
+        content.addView(mkSpace(8))
+        val allEntries = Prefs.excludedDirs(this)
+        val here = allEntries.filter { it.root == curRoot }
+        val elsewhere = allEntries.filter { it.root != curRoot }
+        if (allEntries.isEmpty()) {
+            content.addView(mkText(
+                getString(com.moyue.comic.R.string.settings_excluded_empty), 12f, false, INK2
+            ))
+        } else {
+            for (e in here) content.addView(mkExcludedRow(e.root, e.key, libRoot))
+            if (elsewhere.isNotEmpty()) {
+                // 换过书库根后旧条目仍然保留（D9）：单列一组，可手动清理
+                content.addView(mkSpace(10))
+                content.addView(mkText(
+                    getString(com.moyue.comic.R.string.settings_excluded_other_root),
+                    12f, true, INK2
+                ))
+                content.addView(mkSpace(4))
+                for (e in elsewhere) content.addView(mkExcludedRow(e.root, e.key, libRoot))
+            }
+            if (activeKeys.isNotEmpty()) {
+                content.addView(mkSpace(10))
+                val bAll = mkButton(
+                    getString(com.moyue.comic.R.string.settings_excluded_restore_all), false
+                ) {
+                    AlertDialog.Builder(this)
+                        .setMessage(
+                            getString(
+                                com.moyue.comic.R.string.settings_excluded_restore_all_confirm,
+                                activeKeys.size
+                            )
+                        )
+                        .setPositiveButton(
+                            com.moyue.comic.R.string.settings_excluded_restore_all
+                        ) { _, _ ->
+                            // 只清当前根：其他书库的条目不该被这一下带走
+                            for (e in activeKeys) Prefs.removeExcludedDir(this, curRoot, e)
+                            Toast.makeText(
+                                this,
+                                com.moyue.comic.R.string.settings_excluded_done,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            render()
+                        }
+                        .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+                        .show()
+                }
+                content.addView(bAll, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+                ))
+            }
+        }
 
         // 墨水屏刷新（厂商接口 + 策略）
         content.addView(mkSpace(20))
@@ -653,11 +722,41 @@ class SettingsActivity : AppCompatActivity() {
                 val v = input.text.toString().trim()
                 if (v.isNotEmpty()) {
                     Prefs.setLibraryRoot(this, v)
-                    rootLabel.text = v
+                    render()
                 }
             }
             .setNegativeButton(getString(com.moyue.comic.R.string.cancel), null)
             .show()
+    }
+
+    /** 设置页「已排除的文件夹」单条：名称 + 路径不存在提示 + 恢复 chip */
+    private fun mkExcludedRow(root: String, key: String, libRoot: String): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(6), 0, dp(6))
+        val label = ScanFilter.label(key, libRoot)
+        val miss = ScanFilter.missing(key) == true
+        val tv = mkText(
+            if (miss) "$label · ${getString(com.moyue.comic.R.string.settings_excluded_missing)}"
+            else label,
+            12f, false, if (miss) INK2 else INK
+        )
+        tv.maxLines = 2
+        tv.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val chip = mkText(getString(com.moyue.comic.R.string.settings_excluded_restore), 11f, false, INK)
+        chip.setPadding(dp(10), dp(6), dp(10), dp(6))
+        chip.setBackgroundColor(CHIP)
+        chip.setOnClickListener {
+            Prefs.removeExcludedDir(this, root, key)
+            Toast.makeText(
+                this, com.moyue.comic.R.string.settings_excluded_done, Toast.LENGTH_SHORT
+            ).show()
+            render()
+        }
+        row.addView(chip)
+        return row
     }
 
     private fun fmtBytes(v: Long): String = when {

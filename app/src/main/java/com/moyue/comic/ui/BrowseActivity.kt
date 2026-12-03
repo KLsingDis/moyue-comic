@@ -8,6 +8,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -16,6 +18,7 @@ import com.moyue.comic.data.ArchiveEngine
 import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.SafNode
 import com.moyue.comic.data.SafScanner
+import com.moyue.comic.data.ScanFilter
 import com.moyue.comic.data.SourceResolver
 import com.moyue.comic.model.VirtualSeries
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +36,7 @@ class BrowseActivity : AppCompatActivity() {
     private var isSaf = false
     private var safRoot = ""
     private var relPath = ""
+    private var resumedOnce = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +52,8 @@ class BrowseActivity : AppCompatActivity() {
         super.onResume()
         // 界面缩放档位变了就按新档位重建（dp()/sp() 是构建 View 时求值的）
         if (ScaleGate.rebuildIfChanged(this)) return
+        // 从设置页恢复名单后回来，已排除标记要立刻更新
+        if (resumedOnce) render() else resumedOnce = true
     }
 
     private fun buildUi(): View {
@@ -74,7 +80,7 @@ class BrowseActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
 
-        adapter = RowAdapter { row -> onRow(row) }
+        adapter = RowAdapter({ row -> onRow(row) }, { row -> onRowLongPress(row) })
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
         return root
@@ -110,6 +116,8 @@ class BrowseActivity : AppCompatActivity() {
         val tagCbr = getString(com.moyue.comic.R.string.browse_tag_cbr)
         val tagPdf = getString(com.moyue.comic.R.string.browse_tag_pdf)
         val tagOther = getString(com.moyue.comic.R.string.browse_tag_other)
+        val tagExcluded = getString(com.moyue.comic.R.string.browse_tag_excluded)
+        val excludedKeys = Prefs.excludedKeysFor(this, Prefs.libraryRoot(this))
 
         if (isSaf) {
             crumb.text = getString(com.moyue.comic.R.string.browse_saf_root) +
@@ -117,8 +125,11 @@ class BrowseActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val rows = withContext(Dispatchers.IO) {
                     SafScanner.listChildren(this@BrowseActivity, safRoot, relPath).map { n ->
-                        if (n.isDir) Row(n.name, true, dirLabel, enterLabel, null, n)
-                        else {
+                        if (n.isDir) {
+                            val excluded = n.uri.toString() in excludedKeys
+                            val sub = if (excluded) "$dirLabel · $tagExcluded" else dirLabel
+                            Row(n.name, true, sub, enterLabel, null, n, excluded)
+                        } else {
                             val tag = when (n.name.substringAfterLast('.', "").lowercase()) {
                                 "cbz", "zip" -> tagArchive
                                 "cbr", "rar" -> tagCbr
@@ -149,7 +160,11 @@ class BrowseActivity : AppCompatActivity() {
 
         for (f in files) {
             when {
-                f.isDirectory -> rows.add(Row(f.name, true, dirLabel, enterLabel, f, null))
+                f.isDirectory -> {
+                    val excluded = f.absolutePath in excludedKeys
+                    val sub = if (excluded) "$dirLabel · $tagExcluded" else dirLabel
+                    rows.add(Row(f.name, true, sub, enterLabel, f, null, excluded))
+                }
                 ArchiveEngine.isReadable(f) -> {
                     val tag = when (ArchiveEngine.ext(f)) {
                         "cbz", "zip" -> tagArchive
@@ -162,6 +177,53 @@ class BrowseActivity : AppCompatActivity() {
             }
         }
         adapter.submit(rows)
+    }
+
+    /** 长按文件夹：排除 / 恢复；退出通道始终保留（D4） */
+    private fun onRowLongPress(row: Row) {
+        if (!row.isDir) return
+        val key = if (isSaf) row.node?.uri?.toString() ?: return
+        else row.file?.absolutePath ?: return
+        val root = Prefs.libraryRoot(this)
+        val effective = Prefs.excludedKeysFor(this, root)
+
+        if (key in effective) {
+            AlertDialog.Builder(this)
+                .setTitle(com.moyue.comic.R.string.browse_restore_folder)
+                .setPositiveButton(com.moyue.comic.R.string.browse_restore_folder) { _, _ ->
+                    Prefs.removeExcludedDir(this, root, key)
+                    Toast.makeText(
+                        this, com.moyue.comic.R.string.browse_restore_done, Toast.LENGTH_SHORT
+                    ).show()
+                    render()
+                }
+                .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+                .show()
+            return
+        }
+
+        // 上级已经排除时不写入新条目，否则名单里全是永远不生效的冗余项
+        if (effective.any { it != key && ScanFilter.isDescendant(key, it) }) {
+            Toast.makeText(
+                this, com.moyue.comic.R.string.browse_excluded_parent, Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(com.moyue.comic.R.string.browse_exclude_folder)
+            .setMessage(
+                getString(com.moyue.comic.R.string.browse_exclude_folder_msg, row.name)
+            )
+            .setPositiveButton(com.moyue.comic.R.string.browse_exclude_folder) { _, _ ->
+                Prefs.addExcludedDir(this, root, key)
+                Toast.makeText(
+                    this, com.moyue.comic.R.string.browse_exclude_done, Toast.LENGTH_SHORT
+                ).show()
+                render()
+            }
+            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+            .show()
     }
 
     private fun onRow(row: Row) {
@@ -224,10 +286,15 @@ class BrowseActivity : AppCompatActivity() {
         val sub: String,
         val tag: String,
         val file: File?,
-        val node: SafNode?
+        val node: SafNode?,
+        /** 目录是否已被排除出扫描（仅目录行有意义） */
+        val excluded: Boolean = false
     )
 
-    private class RowAdapter(val onClick: (Row) -> Unit) :
+    private class RowAdapter(
+        val onClick: (Row) -> Unit,
+        val onLongClick: (Row) -> Unit
+    ) :
         RecyclerView.Adapter<RowAdapter.VH>() {
 
         private var rows: List<Row> = emptyList()
@@ -280,7 +347,22 @@ class BrowseActivity : AppCompatActivity() {
             holder.name.text = r.name
             holder.sub.text = r.sub
             holder.tag.text = r.tag
+            // 已排除的目录压灰并标 ⊘：仍然可以点进去看（退出通道始终保留）
+            val ink = if (r.excluded) INK2 else INK
+            holder.icon.setTextColor(ink)
+            holder.name.setTextColor(ink)
+            holder.sub.setTextColor(if (r.excluded) LINE else INK2)
+            holder.tag.setTextColor(ink)
+            if (r.excluded) holder.icon.text = "⊘"
             holder.itemView.setOnClickListener { onClick(r) }
+            holder.itemView.setOnLongClickListener {
+                if (!r.isDir) {
+                    false
+                } else {
+                    onLongClick(r)
+                    true
+                }
+            }
         }
 
         class VH(

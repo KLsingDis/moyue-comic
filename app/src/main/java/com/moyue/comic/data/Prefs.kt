@@ -30,6 +30,8 @@ object Prefs {
     private const val K_SHARPEN = "render_sharpen"
     private const val K_PINNED = "shelf_pinned"
     private const val K_HIDDEN = "shelf_hidden"
+    /** 被排除的文件夹，条目编码为 `root\nkey`（见 [ScanFilter]） */
+    private const val K_EXCLUDED_DIRS = "shelf_excluded_dirs"
 
     /** 页面适配：整页适应（默认）/ 适应宽度 */
     const val FIT_PAGE = "page"
@@ -242,4 +244,56 @@ object Prefs {
 
     /** 当前书库根是否为 SAF 授权目录 */
     fun isSafLibrary(c: Context): Boolean = SafScanner.isSafRoot(libraryRoot(c))
+
+    // ---------------- 扫描过滤：已排除的文件夹 ----------------
+
+    fun excludedDirs(c: Context): List<ScanFilter.Entry> {
+        val raw = sp(c).getStringSet(K_EXCLUDED_DIRS, null) ?: return emptyList()
+        val out = ArrayList<ScanFilter.Entry>(raw.size)
+        for (s in raw) {
+            val e = ScanFilter.decode(s) ?: continue
+            if (out.none { it.root == e.root && it.key == e.key }) out.add(e)
+        }
+        return out
+    }
+
+    /**
+     * 排除一个目录。父目录已经覆盖的后代条目会被删掉，避免名单里堆冗余项。
+     * 写用 `commit()`：这是低频显式动作，进程立刻被杀也不能丢。
+     */
+    fun addExcludedDir(c: Context, root: String, key: String) {
+        val r = ScanFilter.normalize(root)
+        val k = ScanFilter.normalize(key)
+        if (r.isEmpty() || k.isEmpty() || k == r) return
+        val cur = excludedDirs(c)
+            .filterNot { it.root == r && ScanFilter.isDescendant(it.key, k) }
+            .toMutableList()
+        if (cur.none { it.root == r && it.key == k }) cur.add(ScanFilter.Entry(r, k))
+        writeExcluded(c, cur)
+    }
+
+    fun removeExcludedDir(c: Context, root: String, key: String) {
+        val r = ScanFilter.normalize(root)
+        val k = ScanFilter.normalize(key)
+        val cur = excludedDirs(c).filterNot { it.root == r && it.key == k }
+        writeExcluded(c, cur)
+    }
+
+    fun clearExcludedDirs(c: Context) {
+        sp(c).edit().remove(K_EXCLUDED_DIRS).commit()
+    }
+
+    /** 当前根下真正生效的 key 集合（已剔除 root 自身） */
+    fun excludedKeysFor(c: Context, root: String): Set<String> =
+        ScanFilter.effective(excludedDirs(c), root)
+
+    private fun writeExcluded(c: Context, list: List<ScanFilter.Entry>) {
+        if (list.isEmpty()) {
+            sp(c).edit().remove(K_EXCLUDED_DIRS).commit()
+            return
+        }
+        val set = HashSet<String>(list.size)
+        for (e in list) set.add(ScanFilter.encode(e.root, e.key))
+        sp(c).edit().putStringSet(K_EXCLUDED_DIRS, set).commit()
+    }
 }

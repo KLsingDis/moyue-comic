@@ -64,12 +64,13 @@ object ArchiveEngine {
         root: File,
         virtualSeriesOn: Boolean,
         threshold: String,
-        sourceType: String = VirtualSeries.SOURCE_FILE
+        sourceType: String = VirtualSeries.SOURCE_FILE,
+        excluded: Set<String> = emptySet()
     ): List<VirtualSeries> {
         val out = ArrayList<VirtualSeries>()
         if (!root.exists() || !root.canRead()) return out
         val files = ArrayList<File>()
-        collect(root, files, 0)
+        collect(root, files, 0, excluded)
         for (f in files) {
             try {
                 out.addAll(openSeries(f, virtualSeriesOn, threshold, sourceType, f.absolutePath))
@@ -81,11 +82,22 @@ object ArchiveEngine {
         return out
     }
 
-    private fun collect(dir: File, out: MutableList<File>, depth: Int) {
+    private fun collect(
+        dir: File,
+        out: MutableList<File>,
+        depth: Int,
+        excluded: Set<String>
+    ) {
         if (depth > 6) return
         val list = dir.listFiles() ?: return
         for (f in list) {
-            if (f.isDirectory) collect(f, out, depth + 1)
+            // 与 SAF 对齐：点开头目录/文件不参与扫描（浏览页仍然可见、可进入）
+            if (f.name.startsWith(".")) continue
+            if (f.isDirectory) {
+                // 被排除的目录整棵子树不进入，包不会被打开
+                if (f.absolutePath in excluded) continue
+                collect(f, out, depth + 1, excluded)
+            }
             // 分卷的后续卷（.r00 / part2.rar）不单独入库，由主卷一并处理
             else if (isReadable(f) && !RarVolumes.isVolumePart(f)) out.add(f)
         }
