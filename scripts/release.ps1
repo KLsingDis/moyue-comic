@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     # 版本号显式传入，脚本不猜
     [Parameter(Mandatory = $true)]
