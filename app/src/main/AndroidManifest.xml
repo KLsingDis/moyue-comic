@@ -5,6 +5,9 @@
     <!-- 全文件访问：Android 11+ 需 MANAGE_EXTERNAL_STORAGE -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Android 10 及以下删除书架文件需要写权限（11+ 由 MANAGE_EXTERNAL_STORAGE 覆盖） -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 

@@ -54,6 +54,15 @@
     <string name="shelf_remove_title">本棚から削除</string>
     <string name="shelf_remove_msg">「%1$s」を本棚から削除しますか？ディスク上のファイルは削除されず、次に開くと自動で戻ります。</string>
     <string name="shelf_remove_done">本棚から削除しました。開くと戻ります</string>
+    <string name="shelf_menu_delete">ファイルを削除（完全）</string>
+    <string name="shelf_delete_title">ファイルを削除</string>
+    <string name="shelf_delete_msg">「%1$s」をディスクから完全に削除しますか？元に戻せません。</string>
+    <string name="shelf_delete_msg_multi">「%1$s」には %2$d 作品が含まれ、同じアーカイブを共有しています。ファイル全体が削除され、すべての作品が消えます。元に戻せません。</string>
+    <string name="shelf_delete_confirm">削除</string>
+    <string name="shelf_delete_working">削除中…</string>
+    <string name="shelf_delete_done">ファイルを削除しました</string>
+    <string name="shelf_delete_no_permission">書き込み権限がありません。設定でフォルダを再許可してから削除してください。</string>
+    <string name="shelf_delete_failed">ファイルを削除できませんでした</string>
 
     <!-- 参照 -->
     <string name="browse_saf_root">許可済みフォルダ</string>

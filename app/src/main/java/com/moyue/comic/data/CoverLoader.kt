@@ -40,6 +40,11 @@ object CoverLoader {
         }
     }
 
+    /** 包被删除后移除对应封面，避免缓存目录里留下永远打不开的图 */
+    fun remove(ctx: Context, seriesId: String) {
+        try { coverFile(ctx.applicationContext, seriesId).delete() } catch (e: Exception) { }
+    }
+
     /**
      * 异步取封面。回调在主线程；ctx 内部转 applicationContext，避免持有 Activity。
      * @param targetPx 目标宽度像素（高度按比例）
@@ -48,15 +53,20 @@ object CoverLoader {
         val app = ctx.applicationContext
         val w = targetPx.coerceIn(64, 1024)
 
-        // 命中磁盘缓存：直接解，不进线程池排队
+        // 命中磁盘缓存：仍然丢线程池解码。250px 的 jpg 解码本身不贵，
+        // 但书架一次要绑 10+ 张卡，串在主线程就是可见的「先白一下再出图」。
         val cached = coverFile(app, series.seriesId)
         if (cached.exists() && cached.length() > 0) {
-            val bmp = decodeFile(cached, w)
-            if (bmp != null) {
+            if (inflight.putIfAbsent(series.seriesId, true) != null) return
+            pool.execute {
+                val bmp = decodeFile(cached, w)
+                if (bmp == null) {
+                    try { cached.delete() } catch (e: Exception) { }
+                }
+                inflight.remove(series.seriesId)
                 main.post { cb(bmp) }
-                return
             }
-            cached.delete()
+            return
         }
 
         if (inflight.putIfAbsent(series.seriesId, true) != null) return

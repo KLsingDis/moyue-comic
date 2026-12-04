@@ -91,14 +91,22 @@ class PermissionGuideActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
             }
         } else {
-            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 1001)
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                1001
+            )
         }
     }
 
     private fun requestSafTree() {
         try {
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            // 带上写权限：书架「删除文件」需要真删授权目录里的文档
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             startActivityForResult(i, 1002)
         } catch (e: Exception) {
@@ -112,9 +120,12 @@ class PermissionGuideActivity : AppCompatActivity() {
             val uri = data?.data
             if (uri != null) {
                 try {
-                    contentResolver.takePersistableUriPermission(
-                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
+                    // 只取系统实际授予的位：老 ROM / 只读 provider 可能不给写，不能硬写 READ|WRITE
+                    var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    if ((data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                        flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    }
+                    contentResolver.takePersistableUriPermission(uri, flags)
                 } catch (e: Exception) { }
                 // 真正落地：记住 tree uri 并切到单目录模式，书架与浏览页按此分流
                 Prefs.setSafTreeUri(this, uri.toString())

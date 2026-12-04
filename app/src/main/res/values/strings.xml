@@ -54,6 +54,15 @@
     <string name="shelf_remove_title">Remove from Shelf</string>
     <string name="shelf_remove_msg">Remove "%1$s" from the shelf? Files on disk are not deleted; it returns automatically next time it is opened.</string>
     <string name="shelf_remove_done">Removed from shelf; it returns when opened</string>
+    <string name="shelf_menu_delete">Delete File (permanent)</string>
+    <string name="shelf_delete_title">Delete File</string>
+    <string name="shelf_delete_msg">Permanently delete “%1$s” from disk? This cannot be undone.</string>
+    <string name="shelf_delete_msg_multi">“%1$s” contains %2$d works. They share one archive, so the whole file will be deleted and all of them will disappear. This cannot be undone.</string>
+    <string name="shelf_delete_confirm">Delete</string>
+    <string name="shelf_delete_working">Deleting…</string>
+    <string name="shelf_delete_done">File deleted</string>
+    <string name="shelf_delete_no_permission">No write permission. Re-authorize the library folder in Settings, then try again.</string>
+    <string name="shelf_delete_failed">Failed to delete the file</string>
 
     <!-- Browse -->
     <string name="browse_saf_root">Authorized Folder</string>

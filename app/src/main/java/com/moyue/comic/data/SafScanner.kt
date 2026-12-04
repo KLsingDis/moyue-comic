@@ -2,6 +2,7 @@ package com.moyue.comic.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.moyue.comic.model.SplitMode
 import com.moyue.comic.model.VirtualSeries
@@ -17,6 +18,9 @@ data class SafNode(
     val lastModified: Long,
     val relPath: String
 )
+
+/** SAF 文档删除结果：区分「没写权限」和「真删失败」，好给用户不同提示 */
+enum class DeleteResult { OK, NO_PERMISSION, FAILED }
 
 /**
  * SAF（单目录授权）支持。
@@ -271,6 +275,50 @@ object SafScanner {
             sourceType = VirtualSeries.SOURCE_SAF,
             indexed = false
         )
+    }
+
+    // ---------------- 删除 ----------------
+
+    /** 取文档的显示名（确认框里给用户看的是文件名，不是一串 uri） */
+    fun displayName(ctx: Context, docUri: String): String? = try {
+        DocumentFile.fromSingleUri(ctx, Uri.parse(docUri))?.name
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * 从授权目录里真正删除一个文档，并顺带清掉它的导入缓存。
+     *
+     * 删除前先按 uri+size+mtime 算好缓存键：文档删掉后元数据就查不到了，顺序反过来会漏删。
+     * 只拿到读权限（老版本授权）时系统抛 SecurityException，返回 [DeleteResult.NO_PERMISSION]，
+     * 由调用方提示用户重新授权目录（重新授权会把写权限一起带上）。
+     */
+    fun deleteDocument(ctx: Context, docUri: String): DeleteResult {
+        val uri = try {
+            Uri.parse(docUri)
+        } catch (e: Exception) {
+            return DeleteResult.FAILED
+        }
+        val cacheKey = try {
+            val df = DocumentFile.fromSingleUri(ctx, uri)
+            ArchiveEngine.sha1("$uri|${df?.length() ?: 0L}|${df?.lastModified() ?: 0L}").take(20)
+        } catch (e: Exception) {
+            null
+        }
+        val result = try {
+            if (DocumentsContract.deleteDocument(ctx.contentResolver, uri)) DeleteResult.OK
+            else DeleteResult.FAILED
+        } catch (e: SecurityException) {
+            DeleteResult.NO_PERMISSION
+        } catch (e: Exception) {
+            DeleteResult.FAILED
+        }
+        if (result == DeleteResult.OK && cacheKey != null) {
+            (cacheDir(ctx).listFiles() ?: emptyArray())
+                .filter { it.name.startsWith("$cacheKey.") }
+                .forEach { try { it.delete() } catch (e: Exception) { } }
+        }
+        return result
     }
 }
 

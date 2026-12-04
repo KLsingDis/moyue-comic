@@ -38,6 +38,11 @@ object SafIndexer {
 
     fun clear() = synchronized(indexed) { indexed.clear() }
 
+    /** 包被删除后丢掉内存索引，避免重扫时把已删的条目又放回书架 */
+    fun forget(packageId: String) {
+        synchronized(indexed) { indexed.remove(packageId) }
+    }
+
     /**
      * 导入并索引一个 SAF 包。
      * @param cb 主线程回调：成功给 series 列表，失败给错误码（[ErrKind] 名）

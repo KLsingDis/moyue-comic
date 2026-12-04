@@ -23,12 +23,17 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.moyue.comic.data.Analytics
 import com.moyue.comic.data.ArchiveEngine
+import com.moyue.comic.data.BookmarkStore
 import com.moyue.comic.data.CoverLoader
+import com.moyue.comic.data.CropStore
+import com.moyue.comic.data.DeleteResult
 import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.ProgressStore
 import com.moyue.comic.data.SafIndexer
 import com.moyue.comic.data.SafScanner
 import com.moyue.comic.data.ScanFilter
+import com.moyue.comic.data.SeriesRepo
+import com.moyue.comic.data.ShelfCache
 import com.moyue.comic.model.VirtualSeries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,6 +56,11 @@ class LibraryActivity : AppCompatActivity() {
     /** 扫描进行中（防止 onCreate 与 onResume 各扫一遍） */
     private var scanning = false
     private var scanJob: Job? = null
+
+    /** 冷启动快照读取中：期间 onResume 不要抢先开扫，否则快照白读 */
+    private var cacheLoading = false
+    /** 本次进程是否已经尝试过读快照（只试一次，后续重扫直接走真实扫描） */
+    private var cacheTried = false
 
     /** 已完成至少一次扫描，且 [loadedSig] 是那次扫描用的参数 */
     private var scanned = false
@@ -244,8 +254,46 @@ class LibraryActivity : AppCompatActivity() {
      * 扫描参数（根目录 / 拆分开关 / 阈值 / SAF 惰性）没变时**只刷进度**：
      * 从阅读器返回、从设置返回都会走 onResume，每次都重扫整个书库意味着每次翻完
      * 一本书回来都要等几秒白屏。参数变了（换了书库目录、改了拆分）才重扫。
+     *
+     * 冷启动（本进程第一次）先画上次的快照，再后台重扫，见 [loadCacheThenScan]。
      */
     private fun ensureLoaded() {
+        val p = params()
+        statusView.text = when {
+            !p.saf -> p.rootPath
+            p.lazyScan -> getString(com.moyue.comic.R.string.library_lazy_mode)
+            else -> getString(com.moyue.comic.R.string.library_saf_mode)
+        }
+
+        if (scanned && p.sig == loadedSig) {
+            // 内存快照：重排 + 重画进度，一次磁盘 IO 都不做
+            adapter.grid = grid
+            adapter.submit(applyShelf(snapshot))
+            updateShelfSummary(p.rootPath, p.saf, p.lazyScan, p.excluded.size)
+            return
+        }
+        if (!cacheTried) {
+            cacheTried = true
+            loadCacheThenScan(p)
+            return
+        }
+        // 快照还在读时不要抢跑扫描
+        if (cacheLoading) return
+        scanNow(p)
+    }
+
+    /** 一次扫描的全部参数 + 快照签名，集中算，避免各处拼签名拼出分歧 */
+    private data class LoadParams(
+        val rootPath: String,
+        val vOn: Boolean,
+        val th: String,
+        val saf: Boolean,
+        val lazyScan: Boolean,
+        val excluded: Set<String>,
+        val sig: String
+    )
+
+    private fun params(): LoadParams {
         val rootPath = Prefs.libraryRoot(this)
         val vOn = Prefs.virtualSeries(this)
         val th = Prefs.threshold(this)
@@ -254,21 +302,88 @@ class LibraryActivity : AppCompatActivity() {
         val excluded = Prefs.excludedKeysFor(this, rootPath)
         // 名单摘要进签名：排除/恢复后回到书架，sig 变化即触发重扫
         val sig = "$rootPath|$vOn|$th|$lazyScan|${ScanFilter.digest(excluded)}"
+        return LoadParams(rootPath, vOn, th, saf, lazyScan, excluded, sig)
+    }
 
-        statusView.text = when {
-            !saf -> rootPath
-            lazyScan -> getString(com.moyue.comic.R.string.library_lazy_mode)
-            else -> getString(com.moyue.comic.R.string.library_saf_mode)
+    /**
+     * 冷启动第一屏：先把上次扫描的快照画出来，再在后台重扫。
+     *
+     * - 签名不一致（换书库 / 改拆分 / 改排除名单）或快照损坏 → 直接真实扫描，不展示过期书架；
+     * - SAF 惰性模式把快照里已索引的作品灌回 [SafIndexer]，重扫不会退回「待导入」占位卡；
+     * - 重扫结果与快照一致时不重绘（见 [scanNow]），墨水屏不会白闪一次。
+     */
+    private fun loadCacheThenScan(p: LoadParams) {
+        cacheLoading = true
+        lifecycleScope.launch {
+            val cached = withContext(Dispatchers.IO) {
+                val list = ShelfCache.load(this@LibraryActivity, p.sig)
+                if (list != null && p.saf && p.lazyScan) {
+                    list.filter { it.indexed && it.entries.isNotEmpty() }
+                        .groupBy { it.packageId }
+                        .values.forEach { SafIndexer.remember(it) }
+                }
+                list
+            }
+            cacheLoading = false
+            if (isFinishing || isDestroyed) return@launch
+            // 读快照期间参数被改了：以最新参数为准
+            if (params().sig != p.sig) {
+                ensureLoaded()
+                return@launch
+            }
+            if (!cached.isNullOrEmpty() && adapter.itemCount == 0) {
+                snapshot = cached
+                adapter.grid = grid
+                adapter.submit(applyShelf(cached))
+                updateShelfSummary(p.rootPath, p.saf, p.lazyScan, p.excluded.size)
+            }
+            scanNow(p)
+        }
+    }
+
+    private fun scanNow(p: LoadParams) {
+        if (scanning) return
+        scanning = true
+        // 书架空着才铺骨架；已有内容时不要闪（墨水屏上一次白屏要好几秒才能刷回来）
+        if (adapter.itemCount == 0) {
+            skeleton.visibility = View.VISIBLE
+            emptyView.visibility = View.GONE
         }
 
-        if (scanned && sig == loadedSig) {
-            // 内存快照：重排 + 重画进度，一次磁盘 IO 都不做
-            adapter.grid = grid
-            adapter.submit(applyShelf(snapshot))
-            updateShelfSummary(rootPath, saf, lazyScan, excluded.size)
-            return
+        scanJob?.cancel()
+        scanJob = lifecycleScope.launch {
+            val started = System.currentTimeMillis()
+            val list = withContext(Dispatchers.IO) {
+                if (p.saf) SafScanner.scan(this@LibraryActivity, p.rootPath, p.vOn, p.th, p.lazyScan, p.excluded)
+                else ArchiveEngine.scan(File(p.rootPath), p.vOn, p.th, excluded = p.excluded)
+            }
+            scanning = false
+            if (isFinishing || isDestroyed) return@launch
+            skeleton.visibility = View.GONE
+            // 与当前画面（内存快照 / 冷启动快照）一致就不重绘
+            val changed = snapshot != list
+            snapshot = list
+            scanned = true
+            loadedSig = p.sig
+            val ms = (System.currentTimeMillis() - started).coerceAtMost(600_000)
+            Analytics.log(
+                this@LibraryActivity, "scan_finish",
+                "n" to list.size, "ms" to ms,
+                "mode" to (if (p.saf) (if (p.lazyScan) "saf_lazy" else "saf") else "file"),
+                "ok" to list.isNotEmpty()
+            )
+            // 扫描期间名单/根被改过就再扫一次；没变则这里只刷计数与空态
+            if (params().sig != p.sig) {
+                ensureLoaded()
+                return@launch
+            }
+            if (changed) adapter.submit(applyShelf(snapshot))
+            updateShelfSummary(p.rootPath, p.saf, p.lazyScan, p.excluded.size)
+            withContext(Dispatchers.IO) {
+                ShelfCache.save(this@LibraryActivity, p.sig, snapshot)
+            }
+            consumePending()
         }
-        scanNow(rootPath, vOn, th, saf, lazyScan, excluded, sig)
     }
 
     private fun countText(
@@ -334,49 +449,6 @@ class LibraryActivity : AppCompatActivity() {
         } else {
             emptyView.visibility = View.GONE
             emptyView.setOnClickListener(null)
-        }
-    }
-
-    private fun scanNow(
-        rootPath: String,
-        vOn: Boolean,
-        th: String,
-        saf: Boolean,
-        lazyScan: Boolean,
-        excluded: Set<String>,
-        sig: String
-    ) {
-        if (scanning) return
-        scanning = true
-        // 书架空着才铺骨架；已有内容时不要闪（墨水屏上一次白屏要好几秒才能刷回来）
-        if (adapter.itemCount == 0) {
-            skeleton.visibility = View.VISIBLE
-            emptyView.visibility = View.GONE
-        }
-
-        scanJob?.cancel()
-        scanJob = lifecycleScope.launch {
-            val started = System.currentTimeMillis()
-            val list = withContext(Dispatchers.IO) {
-                if (saf) SafScanner.scan(this@LibraryActivity, rootPath, vOn, th, lazyScan, excluded)
-                else ArchiveEngine.scan(File(rootPath), vOn, th, excluded = excluded)
-            }
-            scanning = false
-            if (isFinishing || isDestroyed) return@launch
-            snapshot = list
-            scanned = true
-            loadedSig = sig
-            skeleton.visibility = View.GONE
-            val ms = (System.currentTimeMillis() - started).coerceAtMost(600_000)
-            Analytics.log(
-                this@LibraryActivity, "scan_finish",
-                "n" to list.size, "ms" to ms,
-                "mode" to (if (saf) (if (lazyScan) "saf_lazy" else "saf") else "file"),
-                "ok" to list.isNotEmpty()
-            )
-            // 扫描期间名单/根被改过就再扫一次；没变则这里只刷计数与空态
-            ensureLoaded()
-            consumePending()
         }
     }
 
@@ -471,8 +543,9 @@ class LibraryActivity : AppCompatActivity() {
     /**
      * 长按卡片的菜单。
      *
-     * 「删除记录」只从书架移除，**不动磁盘文件**：一个阅读器的删除键把用户几十 GB
-     * 的包删掉是不可接受的。想让它回来，从浏览页再点一次那个包即可（会自动取消隐藏）。
+     * 两个删除入口语义不同，文案必须能区分：
+     *  - 「从书架移除」只隐藏记录，**不动磁盘文件**，从浏览页再点一次那个包即可恢复；
+     *  - 「删除文件」真删磁盘，二次确认后清掉进度/书签/裁边/封面，不可恢复。
      */
     private fun showMenu(s: VirtualSeries) {
         val labels = ArrayList<String>()
@@ -523,6 +596,9 @@ class LibraryActivity : AppCompatActivity() {
             )
         }
 
+        labels.add(getString(com.moyue.comic.R.string.shelf_menu_delete))
+        actions.add { confirmDelete(s) }
+
         labels.add(getString(com.moyue.comic.R.string.shelf_menu_remove))
         actions.add { confirmRemove(s) }
 
@@ -531,6 +607,118 @@ class LibraryActivity : AppCompatActivity() {
             .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
             .setNegativeButton(com.moyue.comic.R.string.cancel, null)
             .show()
+    }
+
+    /**
+     * 真删除磁盘文件（二次确认）。
+     *
+     * 粒度是**整个物理包**：一个压缩包拆出的多部作品共用同一个文件，删一个必须一起删，
+     * 否则用户会以为只删了一部、结果其余几部也打不开。确认文案里明确写出这一点。
+     */
+    private fun confirmDelete(s: VirtualSeries) {
+        val works = maxOf(s.workCount, snapshot.count { it.packageId == s.packageId })
+        val name = packageFileName(s)
+        val msg = if (works > 1)
+            getString(com.moyue.comic.R.string.shelf_delete_msg_multi, name, works)
+        else
+            getString(com.moyue.comic.R.string.shelf_delete_msg, name)
+        AlertDialog.Builder(this)
+            .setTitle(com.moyue.comic.R.string.shelf_delete_title)
+            .setMessage(msg)
+            .setPositiveButton(com.moyue.comic.R.string.shelf_delete_confirm) { _, _ -> runDelete(s) }
+            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
+            .show()
+    }
+
+    /** 确认框里给人看的文件名：SAF 用文档显示名，普通路径取末段 */
+    private fun packageFileName(s: VirtualSeries): String {
+        if (s.isSaf) {
+            val n = SafScanner.displayName(this, s.packagePath)
+            if (!n.isNullOrBlank()) return n
+        }
+        val raw = s.packagePath.substringAfterLast('/')
+        return if (raw.isBlank()) displaySeriesTitle(s.title) else raw
+    }
+
+    private fun runDelete(s: VirtualSeries) {
+        val pkg = s.packageId
+        val siblings = snapshot.filter { it.packageId == pkg }
+        statusView.text = getString(com.moyue.comic.R.string.shelf_delete_working)
+
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val r = if (s.isSaf) {
+                    SafScanner.deleteDocument(this@LibraryActivity, s.packagePath)
+                } else {
+                    val f = File(s.packagePath)
+                    when {
+                        !f.exists() -> DeleteResult.OK
+                        f.delete() -> DeleteResult.OK
+                        !f.canWrite() -> DeleteResult.NO_PERMISSION
+                        else -> DeleteResult.FAILED
+                    }
+                }
+                if (r == DeleteResult.OK) purgePackage(pkg, siblings)
+                r
+            }
+            if (isFinishing || isDestroyed) return@launch
+
+            when (result) {
+                DeleteResult.OK -> {
+                    val p = params()
+                    // 先从画面和快照里摘掉，再重扫；重扫结果相同就不会再重绘
+                    snapshot = snapshot.filterNot { it.packageId == pkg }
+                    scanned = false
+                    loadedSig = ""
+                    adapter.grid = grid
+                    adapter.submit(applyShelf(snapshot))
+                    updateShelfSummary(p.rootPath, p.saf, p.lazyScan, p.excluded.size)
+                    withContext(Dispatchers.IO) {
+                        ShelfCache.save(this@LibraryActivity, p.sig, snapshot)
+                    }
+                    Toast.makeText(
+                        this@LibraryActivity, com.moyue.comic.R.string.shelf_delete_done,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    Analytics.log(this@LibraryActivity, "shelf_delete", "fmt" to s.format, "ok" to true)
+                    ensureLoaded()
+                }
+                DeleteResult.NO_PERMISSION -> {
+                    // SAF 老授权只有读权限；普通目录则是系统没给写权限
+                    statusView.text = getString(com.moyue.comic.R.string.shelf_delete_no_permission)
+                    Toast.makeText(
+                        this@LibraryActivity, com.moyue.comic.R.string.shelf_delete_no_permission,
+                        Toast.LENGTH_LONG
+                    ).show()
+                    Analytics.log(
+                        this@LibraryActivity, "shelf_delete",
+                        "fmt" to s.format, "ok" to false, "why" to "perm"
+                    )
+                }
+                DeleteResult.FAILED -> {
+                    statusView.text = getString(com.moyue.comic.R.string.shelf_delete_failed)
+                    Toast.makeText(
+                        this@LibraryActivity, com.moyue.comic.R.string.shelf_delete_failed,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    Analytics.log(
+                        this@LibraryActivity, "shelf_delete",
+                        "fmt" to s.format, "ok" to false, "why" to "failed"
+                    )
+                }
+            }
+        }
+    }
+
+    /** 文件已删：把只属于这个包的记录全部清掉，不留「打了不开」的脏数据 */
+    private fun purgePackage(pkg: String, siblings: List<VirtualSeries>) {
+        ProgressStore.clearPackage(this, pkg, sync = true)
+        BookmarkStore.clearPackage(this, pkg)
+        CropStore.clearPackage(this, pkg)
+        Prefs.forgetPackage(this, pkg)
+        siblings.forEach { CoverLoader.remove(this, it.seriesId) }
+        SafIndexer.forget(pkg)
+        SeriesRepo.removePackage(pkg)
     }
 
     private fun confirmRemove(s: VirtualSeries) {

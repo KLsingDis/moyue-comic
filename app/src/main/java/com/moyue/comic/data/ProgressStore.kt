@@ -92,4 +92,21 @@ object ProgressStore {
     fun clearWork(c: Context, pkg: String, seriesId: String, sync: Boolean = false) {
         if (data(c).remove(workKey(pkg, seriesId)) != null) persist(c, sync)
     }
+
+    /**
+     * 删除整个包（磁盘文件真的被删了）时清掉它的全部记录。
+     *
+     * packageId 是 16 位十六进制，不含冒号，所以 `w:<pkg>:` / `e:<pkg>:` 前缀不会误伤别的包。
+     * 走 `commit()`：文件已经删了，进度留下就是脏数据。
+     */
+    fun clearPackage(c: Context, pkg: String, sync: Boolean = true) {
+        val obj = data(c)
+        val dead = ArrayList<String>()
+        for (k in obj.keys()) {
+            if (k.startsWith("w:$pkg:") || k.startsWith("e:$pkg:")) dead.add(k)
+        }
+        if (dead.isEmpty()) return
+        dead.forEach { obj.remove(it) }
+        persist(c, sync)
+    }
 }

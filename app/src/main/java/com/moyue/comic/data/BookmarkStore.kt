@@ -79,4 +79,13 @@ object BookmarkStore {
     fun clear(c: Context, pkg: String, seriesId: String) {
         if (data(c).remove(key(pkg, seriesId)) != null) persist(c)
     }
+
+    /** 磁盘上的包被删除后，清掉该包所有作品的书签 */
+    fun clearPackage(c: Context, pkg: String) {
+        val obj = data(c)
+        val dead = obj.keys().asSequence().filter { it.startsWith("$pkg:") }.toList()
+        if (dead.isEmpty()) return
+        dead.forEach { obj.remove(it) }
+        persist(c)
+    }
 }

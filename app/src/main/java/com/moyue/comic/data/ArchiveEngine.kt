@@ -22,12 +22,16 @@ data class InnerArchiveInfo(val path: String, val size: Long) {
 
 /** 内存中的系列仓库：扫描时填充，页面跳转只传 seriesId */
 object SeriesRepo {
-    private val map = HashMap<String, VirtualSeries>()
+    // 删除文件在 IO 线程清记录，书架/阅读器可能在主线程同时读，必须是并发安全的
+    private val map = java.util.concurrent.ConcurrentHashMap<String, VirtualSeries>()
     fun put(s: VirtualSeries) { map[s.seriesId] = s }
     fun putAll(list: List<VirtualSeries>) { list.forEach { put(it) } }
     fun get(id: String): VirtualSeries? = map[id]
     fun all(): List<VirtualSeries> = map.values.toList()
     fun clear() = map.clear()
+    fun removePackage(packageId: String) {
+        map.entries.removeAll { it.value.packageId == packageId }
+    }
 }
 
 object ArchiveEngine {

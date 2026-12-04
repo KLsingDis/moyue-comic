@@ -684,7 +684,9 @@ class SettingsActivity : AppCompatActivity() {
     private fun pickSafTree() {
         try {
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            // 写权限：书架「删除文件」要能真删授权目录里的文档
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             startActivityForResult(i, 2001)
         } catch (e: Exception) {
@@ -697,9 +699,11 @@ class SettingsActivity : AppCompatActivity() {
         if (requestCode == 2001 && resultCode == RESULT_OK) {
             val uri: Uri = data?.data ?: return
             try {
-                contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+                var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                if ((data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                    flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                }
+                contentResolver.takePersistableUriPermission(uri, flags)
             } catch (e: Exception) { }
             Prefs.setSafTreeUri(this, uri.toString())
             Prefs.setLibraryRoot(this, uri.toString())

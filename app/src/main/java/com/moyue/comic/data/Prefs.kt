@@ -242,6 +242,21 @@ object Prefs {
         if (cur.remove(packageId)) sp(c).edit().putStringSet(K_HIDDEN, cur).apply()
     }
 
+    /**
+     * 磁盘文件被删除后清掉这个包的置顶/隐藏记录。
+     * 不清理的话会一直占着置顶键或隐藏名单，用户看不出原因。
+     */
+    fun forgetPackage(c: Context, packageId: String) {
+        if (packageId.isEmpty()) return
+        val prefix = "$packageId:"
+        val pin = pinned(c).filterNot { it.startsWith(prefix) }.toHashSet()
+        val hid = hidden(c).filterNot { it == packageId }.toHashSet()
+        sp(c).edit()
+            .putStringSet(K_PINNED, pin)
+            .putStringSet(K_HIDDEN, hid)
+            .commit()
+    }
+
     /** 当前书库根是否为 SAF 授权目录 */
     fun isSafLibrary(c: Context): Boolean = SafScanner.isSafRoot(libraryRoot(c))
 

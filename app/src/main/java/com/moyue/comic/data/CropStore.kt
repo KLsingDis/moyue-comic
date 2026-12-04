@@ -190,6 +190,15 @@ object CropStore {
         if (data(c).remove(key(pkg, seriesId)) != null) persist(c)
     }
 
+    /** 磁盘上的包被删除后，清掉该包所有作品的裁边配置 */
+    fun clearPackage(c: Context, pkg: String) {
+        val obj = data(c)
+        val dead = obj.keys().asSequence().filter { it.startsWith("$pkg:") }.toList()
+        if (dead.isEmpty()) return
+        dead.forEach { obj.remove(it) }
+        persist(c)
+    }
+
     /** 空条目不落盘：整条没有任何字段时直接删键，回到「跟随全局」 */
     private fun putEntry(c: Context, k: String, e: JSONObject) {
         if (e.length() == 0) data(c).remove(k) else data(c).put(k, e)

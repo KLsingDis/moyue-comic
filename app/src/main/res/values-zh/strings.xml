@@ -54,6 +54,15 @@
     <string name="shelf_remove_title">从书架移除</string>
     <string name="shelf_remove_msg">把《%1$s》从书架移除？磁盘上的文件不会被删除，下次打开会自动回到书架。</string>
     <string name="shelf_remove_done">已从书架移除，打开后自动回来</string>
+    <string name="shelf_menu_delete">删除文件（永久）</string>
+    <string name="shelf_delete_title">删除文件</string>
+    <string name="shelf_delete_msg">永久删除「%1$s」？文件将从磁盘移除，无法恢复。</string>
+    <string name="shelf_delete_msg_multi">「%1$s」里共有 %2$d 部作品，它们共用同一个压缩包。删除会把整个文件移除，这些作品都会消失，无法恢复。</string>
+    <string name="shelf_delete_confirm">删除</string>
+    <string name="shelf_delete_working">正在删除…</string>
+    <string name="shelf_delete_done">文件已删除</string>
+    <string name="shelf_delete_no_permission">没有写入权限。请在设置里重新授权书库文件夹后再删除。</string>
+    <string name="shelf_delete_failed">删除失败</string>
 
     <!-- 浏览 -->
     <string name="browse_saf_root">已授权目录</string>
