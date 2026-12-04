@@ -99,6 +99,7 @@ app/src/main/java/com/moyue/comic/
 - 任何「画面不完整 / 发糊」反馈，先跑 `scripts\dev\geometry-check.ps1` 判定是否为绘制层（1:1、右列完整），再谈解码 / 裁边；裁边相关改动必须过 `crop-check.ps1` 三档 + 全量单测。
 - 纯代码构建的 `RecyclerView`，行根必须显式 `RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)`。默认 `WRAP_CONTENT` 会让行根只有内容宽，内部 `weight=1` 分不到剩余空间（1.3.8「进入」chip 每行参差的根因），点击热区也会缩成文字宽。
 - 版本号只在 `app/build.gradle.kts` 的 `versionCode` / `versionName` 维护。
+- **debug 变体必须带 `.debug` 包名**（`applicationIdSuffix` + `versionNameSuffix`）：debug 用 SDK 的 `debug.keystore`，与正式证书不是一张；同包名会让「adb 装过调试包」变成正式包永远覆盖不上（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`，两种包界面一模一样）。设备报「签名不一致」先跑 `scripts\dev\signature-check.ps1 -Apk <apk> -Device`，处置见 `docs/签名不一致排查与修复-v1.md`。Android 8.1 不支持 v3 密钥轮换，已装 debug 包的设备只能卸载重装。
 
 ## 发版与签名
 
@@ -143,6 +144,7 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 3. 若版本号与参数不一致，改写 `app/build.gradle.kts` 并**自动提交**（`chore: release vX.Y.Z`），保持工作区干净；
 4. 跑 `testReleaseUnitTest` + `assembleRelease`；
 5. **校验证书 SHA-256 必须等于 `d9ba8894…581ff7`**，不等即中止；
+5.1 用 `aapt dump badging` 确认包名正好是 `com.moyue.comic`（防止误发 `.debug` 调试变体，那会变成另一个应用）；
 6. 打 tag → 推送 → 创建 GitHub Release → 上传 APK（附件名 `MoyueComic-v{版本}-release.apk`）；
 7. 输出 APK 大小与 SHA-256（并写进 Release 正文）。
 
@@ -169,6 +171,7 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 - 1.4.1 落地目录级扫描过滤：①`ScanFilter` + `Prefs` 名单（`(root,key)`，文件绝对路径 / SAF document uri）为黑名单，`ArchiveEngine.collect` 与 `SafScanner.walk` **遍历时直接剪枝**（真剪枝，不扫完再滤），文件模式也跳 `.` 开头目录；②浏览页长按文件夹排除/恢复，已排除目录仍可见并标「· 已排除」；③书架计数「已排除 M 个文件夹」、空态、刷新 chip、改名单立即重扫；④设置页名单逐条/全部恢复 + 空态 + 换根后的「其他书库」分组；⑤换根不清名单、只对当前根生效；单本仍沿用「从书架移除」。方案与实施记录见 `docs/扫描过滤方案-v1.md` §14。
 - 1.4.2 做冷启动快照 + 书架删除文件：①**冷启动先出书架**——`ShelfCodec`/`ShelfCache` 把上次扫描结果（含 entries）落盘到 `filesDir/shelf_snapshot`（gzip + 临时文件 rename），启动先画快照再后台重扫，结果一致不重绘（墨水屏不白闪）；签名 `root|virtual|threshold|lazy|排除名单摘要`，任一变化直接真实扫描；SAF 惰性模式把已索引作品灌回 `SafIndexer`；②**删除文件（永久）**——书架长按新增入口，二次确认后真删磁盘 / SAF 文档，粒度是整个物理包（多作品包确认文案写明「共 N 部作品」），成功后 `purgePackage` 清进度 / 已读 / 书签 / 裁边 / 置顶隐藏 / 封面 / SAF 索引 / 内存表；③**SAF 写权限**——选取器补 `FLAG_GRANT_WRITE_URI_PERMISSION`、只取系统实授的位，老只读授权提示重新授权，API ≤28 补 `WRITE_EXTERNAL_STORAGE`；④封面磁盘缓存命中改线程池解码。方案与验证清单见 `docs/冷启动快照与删除文件方案-v1.md`。
 - 已知限制：RAR5 不支持（引导转 CBZ）；SAF 模式下分卷 RAR 的兄弟卷不可见；加密 ZIP 不支持；内层包 >200MB 不自动解出。
+- 1.4.2 安装报「签名不一致」已定位并修复：14 个历史 Release APK 证书逐个校验，全部是 `d9ba8894…581ff7`，发版链路没问题；设备上那个「1.3.9」是 `dev-adb.ps1 -Action install` 装进去的 debug 包（`CN=Android Debug`，`7baa8f10…`），与正式包同名顶位，界面分不出来。修法：debug 变体改包名 `com.moyue.comic.debug` + 版本号 `-debug`、`dev-adb.ps1` 默认只碰 debug 包（`-Release` 才碰正式包）、新增 `scripts/dev/signature-check.ps1`（一条命令判断证书与能否覆盖安装）、`release.ps1` 加包名门禁。Android 8.1 不支持 v3 密钥轮换，已装 debug 包的设备只能卸载重装（进度/书签/裁边会清，漫画文件不动）。见 `docs/签名不一致排查与修复-v1.md`。
 - 未做抖动（dithering）：16 级灰 + A7 上收益不抵噪点；锐化已于 1.3.6 补上。
 - 边角情形：若设备连 `xdpi` 也虚报（诊断面板显示倍率 ×1.00 但屏幕确实是 212PPI），自动归一失效，需在设置页手动选 130%。
 - 已真机验证（1.3.7，USB adb 实测）：网格 1:1（间距精确 100px）、右列不再被裁、kakao 真页细字/网点锐利、「画面发糊」「右边少一截」两项反馈闭环。
@@ -188,6 +191,7 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 ## 环境注意（踩过的坑）
 
 - **本机控制台是 GBK**：PowerShell 直接 `Get-Content` 读中文会乱码，不代表文件损坏。读写中文必须用 read/edit 工具，或在脚本里显式指定 UTF-8。
+- **`.ps1` 里出现中文时必须存成 UTF-8 with BOM**：PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI 读，中文字节会把引号吞掉，脚本直接解析失败（表现为莫名其妙的 `缺少终止符`）。`release.ps1` / `dev-adb.ps1` / `scripts\dev\signature-check.ps1` 都带 BOM。
 - **`gradle.properties` 不要加 `-Dfile.encoding=UTF-8`**：Windows 中文路径下会导致 TestWorker `ClassNotFoundException`。
 - `gradle.properties` 必须保留 `android.overridePathCheck=true`（中文工程路径必需）。
 - `services.gradle.org` 极慢，Gradle 发行版走腾讯镜像；`settings.gradle.kts` 已把阿里云 Maven 放在 `google()` 之前。

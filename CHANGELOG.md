@@ -1,5 +1,21 @@
 # 更新日志（Changelog）
 
+## [未发布] - 2026-12-04
+
+### 修复（安装新版本报「签名不一致」，反复出现）
+
+- 根因：debug 变体与正式包共用 `com.moyue.comic`，但 debug 用 SDK 的 `debug.keystore` 签名。用 `scripts/dev-adb.ps1 -Action install` 调试后，设备上留下的是 debug 签名的包，之后任何正式包安装都会被拒绝（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），界面上完全看不出差别。
+- 已核对 v1.2.1 至 v1.4.2 全部 14 个历史 Release APK，证书均为 `d9ba8894…581ff7`，发版链路没有问题。
+- debug 变体改包名 `com.moyue.comic.debug`、版本号加 `-debug`，可与正式包共存，adb 调试不再占用正式包槽位。
+- `scripts/dev-adb.ps1` 默认只操作 debug 包，新增 `-Release` 才碰正式包；`prefs` / `set` 在正式包下会明确报错（`run-as` 只对 debuggable 包有效）。
+- 新增 `scripts/dev/signature-check.ps1`：一条命令打印本地 APK / 设备已装包的证书与版本，并给出「能否覆盖安装」与处置建议。
+- `scripts/release.ps1` 在证书指纹之外新增包名校验，误发 `.debug` 变体会中止。
+- 排查记录与已装 debug 包设备的处置步骤见 `docs/签名不一致排查与修复-v1.md`。Android 8.1 不支持 v3 密钥轮换，这类设备只能卸载重装（进度 / 书签 / 裁边会清，漫画文件不动）。
+
+### 文档
+
+- AGENTS.md 增加硬性约定：debug 变体必须带 `.debug` 包名；设备报签名问题先跑 `signature-check.ps1`；`.ps1` 含中文必须存 UTF-8 with BOM。
+
 ## [1.4.2] - 2026-12-04
 
 ### 新增（书架长按「删除文件」，二次确认）
