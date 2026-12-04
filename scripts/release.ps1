@@ -203,6 +203,18 @@ if ($certSha256 -ne $expectedCertSha256) {
     throw "证书指纹不匹配！`n  期望：$expectedCertSha256`n  实际：$certSha256`n换证书会让老用户无法覆盖安装，已中止发布。"
 }
 
+# 包名必须正好是 com.moyue.comic。debug 变体带 .debug 后缀（debug.keystore 签名），
+# 误发出去等于换了个新应用，老用户既收不到也装不上。
+$aapt = Join-Path $env:ANDROID_HOME "build-tools/34.0.0/aapt.exe"
+if (-not (Test-Path $aapt)) { throw "找不到 aapt：$aapt（需要 build-tools;34.0.0）" }
+$badging = & $aapt dump badging $apk 2>&1 | Out-String
+$pkgMatch = [regex]::Match($badging, "package: name='([^']+)'")
+if (-not $pkgMatch.Success) { throw "无法从 aapt 输出解析包名：`n$badging" }
+$appId = $pkgMatch.Groups[1].Value
+if ($appId -ne "com.moyue.comic") {
+    throw "包名不是 com.moyue.comic（实际：$appId），已中止发布——检查是否误用了 debug 变体。"
+}
+
 $apkSha256 = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
 $apkSizeMb = [math]::Round((Get-Item $apk).Length / 1MB, 2)
 $assetName = "MoyueComic-$tag-release.apk"

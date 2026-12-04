@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
   On-device debugging helper (USB / adb).
 
@@ -9,7 +9,8 @@
 
   Usage:
     .\scripts\dev-adb.ps1 -Action info
-    .\scripts\dev-adb.ps1 -Action install
+    .\scripts\dev-adb.ps1 -Action install            # 装 debug 包 com.moyue.comic.debug
+    .\scripts\dev-adb.ps1 -Action install -Release   # 装正式包 com.moyue.comic
     .\scripts\dev-adb.ps1 -Action shot  -Name page1
     .\scripts\dev-adb.ps1 -Action crop  -Name page1 -X 100 -Y 200 -W 300 -H 200 -Zoom 4
     .\scripts\dev-adb.ps1 -Action stats
@@ -17,6 +18,10 @@
     .\scripts\dev-adb.ps1 -Action prefs           # dump current quality settings
     .\scripts\dev-adb.ps1 -Action set -Key render_sharpen -Value strong
     .\scripts\dev-adb.ps1 -Action pull  -Remote /sdcard/book.cbz
+
+  Debug 包是 com.moyue.comic.debug：debug.keystore 签的包和正式证书不同，
+  同包名会让正式包再也覆盖安装不上（「签名不一致」）。两者现在可以共存。
+  prefs / set 依赖 run-as，只对 debug 包可用。
 
   Output goes to build/dev/ so it is easy to look at and easy to delete.
 #>
@@ -34,7 +39,8 @@ param(
   [string]$Key = '',
   [string]$Value = '',
   [string]$Remote = '',
-  [int]$Lines = 200
+  [int]$Lines = 200,
+  [switch]$Release
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,7 +61,14 @@ function Find-Adb {
 }
 
 $Adb = Find-Adb
-$Pkg = 'com.moyue.comic'
+$PkgRelease = 'com.moyue.comic'
+$PkgDebug = 'com.moyue.comic.debug'
+$Pkg = if ($Release) { $PkgRelease } else { $PkgDebug }
+
+# run-as 只对 debuggable 包有效，正式包改不了 shared_prefs
+if ($Release -and ($Action -eq 'prefs' -or $Action -eq 'set')) {
+  throw '-Action prefs/set 需要 run-as，只对 debug 包可用；去掉 -Release，或改用调试包。'
+}
 
 function AdbRun([string[]]$Args) {
   $out = & $Adb @Args 2>&1
@@ -96,16 +109,24 @@ switch ($Action) {
     (& $Adb shell wm size) -join "`n"
     (& $Adb shell wm density) -join "`n"
     "== app installed =="
-    $v = & $Adb shell dumpsys package $Pkg 2>&1 | Select-String -Pattern 'versionName|versionCode'
-    if ($v) { ($v | ForEach-Object { $_.ToString().Trim() }) -join "`n" } else { 'NOT INSTALLED' }
+    foreach ($p in @($PkgRelease, $PkgDebug)) {
+      $v = & $Adb shell dumpsys package $p 2>&1 | Select-String -Pattern 'versionName|versionCode'
+      if ($v) {
+        "$p : " + (($v | ForEach-Object { $_.ToString().Trim() }) -join ' / ')
+      } else {
+        "$p : NOT INSTALLED"
+      }
+    }
   }
 
   'install' {
     Require-Device
-    $apk = Join-Path $Root 'app\build\outputs\apk\debug\app-debug.apk'
-    if (-not (Test-Path $apk)) { throw "APK missing: $apk (run assembleDebug first)" }
+    $variant = if ($Release) { 'release' } else { 'debug' }
+    $apk = Join-Path $Root "app\build\outputs\apk\$variant\app-$variant.apk"
+    if (-not (Test-Path $apk)) { throw "APK missing: $apk (run assembleDebug or assembleRelease first)" }
     $r = AdbRun @('install', '-r', '-d', $apk)
     ($r | ForEach-Object { $_.ToString() }) -join "`n"
+    "installed $Pkg from $apk"
   }
 
   'shot' {

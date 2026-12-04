@@ -53,6 +53,12 @@ android {
     buildTypes {
         debug {
             isDebuggable = true
+            // 调试包必须换包名。debug 变体用 SDK 的 debug.keystore 签名，和正式证书
+            // d9ba8894… 不是同一张；一旦同包名装进设备，之后的正式包永远
+            // INSTALL_FAILED_UPDATE_INCOMPATIBLE（「签名不一致」）。
+            // 加后缀后两者能共存，adb 装调试包不会再污染正式包。
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
         }
         release {
             isMinifyEnabled = false
