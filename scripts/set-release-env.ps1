@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 # 一次性把墨阅 Release 签名口令写入当前用户的用户级环境变量。

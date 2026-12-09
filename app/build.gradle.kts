@@ -36,8 +36,8 @@ android {
         applicationId = "com.moyue.comic"
         minSdk = 24
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.4.2"
+        versionCode = 18
+        versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -102,6 +102,9 @@ dependencies {
 
     // CBR / RAR 解码（纯 Java，不落地解压）
     implementation("com.github.junrar:junrar:7.5.5")
+    // 7Z / CB7 流式解码
+    implementation("org.apache.commons:commons-compress:1.26.2")
+    implementation("org.tukaani:xz:1.9")
     // junrar 用 slf4j 打日志；Android 上给个 NOP 实现，避免启动刷警告
     runtimeOnly("org.slf4j:slf4j-nop:2.0.13")
 

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Gate: all locale strings.xml files must define the same string names,
     the same count, and the same printf placeholders per name.

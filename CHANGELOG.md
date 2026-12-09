@@ -1,20 +1,26 @@
 # 更新日志（Changelog）
 
-## [未发布] - 2026-12-04
+## [1.5.0] - 2026-12-09
 
-### 修复（安装新版本报「签名不一致」，反复出现）
+### 新增（阅读体验与对标升级）
 
-- 根因：debug 变体与正式包共用 `com.moyue.comic`，但 debug 用 SDK 的 `debug.keystore` 签名。用 `scripts/dev-adb.ps1 -Action install` 调试后，设备上留下的是 debug 签名的包，之后任何正式包安装都会被拒绝（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），界面上完全看不出差别。
-- 已核对 v1.2.1 至 v1.4.2 全部 14 个历史 Release APK，证书均为 `d9ba8894…581ff7`，发版链路没有问题。
-- debug 变体改包名 `com.moyue.comic.debug`、版本号加 `-debug`，可与正式包共存，adb 调试不再占用正式包槽位。
-- `scripts/dev-adb.ps1` 默认只操作 debug 包，新增 `-Release` 才碰正式包；`prefs` / `set` 在正式包下会明确报错（`run-as` 只对 debuggable 包有效）。
-- 新增 `scripts/dev/signature-check.ps1`：一条命令打印本地 APK / 设备已装包的证书与版本，并给出「能否覆盖安装」与处置建议。
-- `scripts/release.ps1` 在证书指纹之外新增包名校验，误发 `.debug` 变体会中止。
-- 排查记录与已装 debug 包设备的处置步骤见 `docs/签名不一致排查与修复-v1.md`。Android 8.1 不支持 v3 密钥轮换，这类设备只能卸载重装（进度 / 书签 / 裁边会清，漫画文件不动）。
+- **全屏沉浸式阅读**：`ReaderActivity` 全屏铺满窗口，顶栏/底栏点击唤起且隐藏时无黑条残留，翻页过程更纯粹。
+- **Crop 3.0 自适应裁边**：`480px` 最近邻采样 + 外圈扫描黑线剥离 + 标准档页脚孤立小页码穿透；配合 `PixelMath.downsampleAreaLinear` 线性光面积平均缩放与四档 S 曲线色阶 LUT，消除高频网点摩尔纹并还原真实灰阶。
+- **双页跨页自动拆分**：自动识别横向宽跨页（`w > h * 1.15f`），按左开/右开阅读方向切分为两半（保留 2% 中缝重叠），并在阅读第一半时自动预取第二半。
+- **双指缩放与缩略图导航**：支持双指捏合缩放（1×–2.5×）、放大后二维平移与双击还原 `1:1`；底部工具栏升级为 `SeekBar` 进度条 + 两行快捷控制，新增 `PageGridDialog`（3×3 静态缩略图网格）与手动全刷入口。
+- **书架搜索、排序与状态筛选**：支持书名/文件名内联搜索、四态阅读状态筛选（全部 / 在读 / 未读 / 已读）与排序切换（名称 / 最近阅读），抽离 `ShelfFilterSort` 纯逻辑模块。
+- **7Z / CB7 格式支持**：基于 Apache Commons Compress + XZ 实现零解压流式枚举、包中包探测、提取与解码。
 
-### 文档
+### 修复（签名隔离、并发安全与边界缺陷）
 
-- AGENTS.md 增加硬性约定：debug 变体必须带 `.debug` 包名；设备报签名问题先跑 `signature-check.ps1`；`.ps1` 含中文必须存 UTF-8 with BOM。
+- **debug 与正式包签名隔离**：debug 变体改包名 `com.moyue.comic.debug`、版本号加 `-debug`，可与正式包共存；新增 `scripts/dev/signature-check.ps1` 与 `scripts/release.ps1` 包名门禁（排查记录见 `docs/签名不一致排查与修复-v1.md`）。
+- **加密与分卷链路**：打通 `ErrorActivity`、`ArchiveEngine` 与 `CoverLoader` 的 `packageId` / `PasswordStore` 透传；非 SAF 删除 RAR 时同步清理 `RarVolumes.volumesOf` 全部分卷；`RarEngine` 对未知文件头（`SIG_UNKNOWN`）抛出 `ErrKind.DAMAGED`。
+- **并发与存储**：`ProgressStore` / `BookmarkStore` / `CropStore` 全部公开读写加 `@Synchronized`，`BookmarkStore.clearPackage` 同步 `commit()`；冷启动加载 `ShelfCache` 时同步填充 `SeriesRepo`；`ArchiveEngine.split` 修复 `"high"` 阈值为 `5`；`SafScanner.walk` 直接递归 `DocumentFile` 减少跨进程 IPC；`AndroidManifest.xml` 补 `requestLegacyExternalStorage="true"` 兼容 Android 10。
+
+### 工程化与测试
+
+- 新增统一门禁脚本 `scripts/gate.ps1`（密钥扫描、PS 5.1 语法与 UTF-8 BOM 校验、五语言校验、几何自检、全量单测与签名校验），新增 `docs/roadmap.md` 与 `docs/v1.5.0-模块设计与架构文档.md`。
+- 补充 `ShelfFilterSortTest`、`SevenZTest`、`GlobalPipelineTest` 及 `ArchiveSplitTest` / `RarChainTest` / `PixelMathTest` 边界用例，全量单测 162 过 / 4 跳过（`RealArchiveTest` 需外部样本），5 语言 288 条文案一致。
 
 ## [1.4.2] - 2026-12-04
 
