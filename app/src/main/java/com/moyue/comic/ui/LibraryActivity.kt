@@ -29,11 +29,13 @@ import com.moyue.comic.data.CropStore
 import com.moyue.comic.data.DeleteResult
 import com.moyue.comic.data.Prefs
 import com.moyue.comic.data.ProgressStore
+import com.moyue.comic.data.RarVolumes
 import com.moyue.comic.data.SafIndexer
 import com.moyue.comic.data.SafScanner
 import com.moyue.comic.data.ScanFilter
 import com.moyue.comic.data.SeriesRepo
 import com.moyue.comic.data.ShelfCache
+import com.moyue.comic.data.ShelfFilterSort
 import com.moyue.comic.model.VirtualSeries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +51,13 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var statusView: TextView
     private lateinit var skeleton: LinearLayout
     private lateinit var toggleBtn: TextView
+    private lateinit var searchBtn: TextView
+    private lateinit var searchRow: LinearLayout
+    private lateinit var searchInput: android.widget.EditText
+    private lateinit var sortBtn: TextView
+    private val filterChips = HashMap<String, TextView>()
+
+    private var searchQuery: String = ""
 
     private var grid: Boolean = true
     private var importing: String = ""
@@ -105,6 +114,24 @@ class LibraryActivity : AppCompatActivity() {
         root.setBackgroundColor(PAPER)
 
         val header = mkHeader(getString(com.moyue.comic.R.string.library_title))
+        searchBtn = mkText(getString(com.moyue.comic.R.string.shelf_search), 13f, false, INK)
+        searchBtn.setPadding(dp(10), dp(6), dp(10), dp(6))
+        searchBtn.setBackgroundColor(CHIP)
+        searchBtn.setOnClickListener {
+            val show = searchRow.visibility != View.VISIBLE
+            searchRow.visibility = if (show) View.VISIBLE else View.GONE
+            if (!show && searchQuery.isNotEmpty()) {
+                searchQuery = ""
+                searchInput.setText("")
+                refreshFilteredView()
+            } else if (show) {
+                searchInput.requestFocus()
+            }
+        }
+        header.addView(searchBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(6) })
+
         val refreshBtn = mkText(getString(com.moyue.comic.R.string.library_refresh), 13f, false, INK)
         refreshBtn.setPadding(dp(10), dp(6), dp(10), dp(6))
         refreshBtn.setBackgroundColor(CHIP)
@@ -122,7 +149,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         header.addView(refreshBtn, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { marginEnd = dp(8) })
+        ).apply { marginEnd = dp(6) })
 
         toggleBtn = mkText(
             getString(if (grid) com.moyue.comic.R.string.library_view_list else com.moyue.comic.R.string.library_view_grid),
@@ -143,6 +170,85 @@ class LibraryActivity : AppCompatActivity() {
         header.addView(toggleBtn)
         root.addView(header)
         root.addView(mkLine())
+
+        searchRow = LinearLayout(this)
+        searchRow.orientation = LinearLayout.HORIZONTAL
+        searchRow.gravity = Gravity.CENTER_VERTICAL
+        searchRow.setPadding(dp(12), dp(6), dp(12), dp(6))
+        searchRow.visibility = View.GONE
+        searchInput = android.widget.EditText(this)
+        searchInput.hint = getString(com.moyue.comic.R.string.shelf_search_hint)
+        searchInput.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sp(13f))
+        searchInput.setTextColor(INK)
+        searchInput.setHintTextColor(INK2)
+        searchInput.isSingleLine = true
+        searchInput.setBackgroundColor(CHIP)
+        searchInput.setPadding(dp(10), dp(8), dp(10), dp(8))
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString()?.trim() ?: ""
+                if (q != searchQuery) {
+                    searchQuery = q
+                    refreshFilteredView()
+                }
+            }
+        })
+        val clearBtn = mkText("✕", 13f, false, INK)
+        clearBtn.setPadding(dp(12), dp(8), dp(12), dp(8))
+        clearBtn.setBackgroundColor(CHIP)
+        clearBtn.setOnClickListener {
+            searchInput.setText("")
+            searchQuery = ""
+            searchRow.visibility = View.GONE
+            refreshFilteredView()
+        }
+        searchRow.addView(searchInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(6)
+        })
+        searchRow.addView(clearBtn)
+        root.addView(searchRow)
+
+        val filterBar = LinearLayout(this)
+        filterBar.orientation = LinearLayout.HORIZONTAL
+        filterBar.gravity = Gravity.CENTER_VERTICAL
+        filterBar.setPadding(dp(12), dp(6), dp(12), dp(4))
+        val filters = listOf(
+            Prefs.FILTER_ALL to com.moyue.comic.R.string.shelf_filter_all,
+            Prefs.FILTER_READING to com.moyue.comic.R.string.shelf_filter_reading,
+            Prefs.FILTER_UNREAD to com.moyue.comic.R.string.shelf_filter_unread,
+            Prefs.FILTER_FINISHED to com.moyue.comic.R.string.shelf_filter_finished
+        )
+        for ((key, resId) in filters) {
+            val chip = mkText(getString(resId), 12f, false, INK)
+            chip.gravity = Gravity.CENTER
+            chip.setPadding(dp(8), dp(5), dp(8), dp(5))
+            chip.setOnClickListener {
+                if (Prefs.shelfFilter(this) != key) {
+                    Prefs.setShelfFilter(this, key)
+                    updateFilterBar()
+                    refreshFilteredView()
+                }
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.marginEnd = dp(4)
+            filterBar.addView(chip, lp)
+            filterChips[key] = chip
+        }
+        sortBtn = mkText("", 12f, false, INK)
+        sortBtn.gravity = Gravity.CENTER
+        sortBtn.setPadding(dp(10), dp(5), dp(10), dp(5))
+        sortBtn.setBackgroundColor(CHIP)
+        sortBtn.setOnClickListener {
+            val next = if (Prefs.shelfSort(this) == Prefs.SORT_RECENT) Prefs.SORT_TITLE else Prefs.SORT_RECENT
+            Prefs.setShelfSort(this, next)
+            updateFilterBar()
+            refreshFilteredView()
+        }
+        filterBar.addView(sortBtn)
+        root.addView(filterBar)
+        updateFilterBar()
 
         statusView = mkText("", 11f, false, INK2)
         statusView.setPadding(dp(16), dp(4), dp(16), dp(6))
@@ -317,10 +423,13 @@ class LibraryActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val cached = withContext(Dispatchers.IO) {
                 val list = ShelfCache.load(this@LibraryActivity, p.sig)
-                if (list != null && p.saf && p.lazyScan) {
-                    list.filter { it.indexed && it.entries.isNotEmpty() }
-                        .groupBy { it.packageId }
-                        .values.forEach { SafIndexer.remember(it) }
+                if (list != null) {
+                    SeriesRepo.putAll(list)
+                    if (p.saf && p.lazyScan) {
+                        list.filter { it.indexed && it.entries.isNotEmpty() }
+                            .groupBy { it.packageId }
+                            .values.forEach { SafIndexer.remember(it) }
+                    }
                 }
                 list
             }
@@ -439,17 +548,40 @@ class LibraryActivity : AppCompatActivity() {
 
         if (n == 0) {
             emptyView.visibility = View.VISIBLE
-            emptyView.text = if (filtered)
-                getString(
+            val filtering = searchQuery.isNotEmpty() || Prefs.shelfFilter(this) != Prefs.FILTER_ALL
+            emptyView.text = when {
+                filtering && snapshot.isNotEmpty() -> getString(com.moyue.comic.R.string.shelf_filter_empty)
+                filtered -> getString(
                     com.moyue.comic.R.string.library_empty_filtered, hidden, excludedCount
                 )
-            else
-                getString(com.moyue.comic.R.string.library_empty)
-            emptyView.setOnClickListener(if (filtered) openSettings else null)
+                else -> getString(com.moyue.comic.R.string.library_empty)
+            }
+            emptyView.setOnClickListener(if (!filtering && filtered) openSettings else null)
         } else {
             emptyView.visibility = View.GONE
             emptyView.setOnClickListener(null)
         }
+    }
+
+    private fun updateFilterBar() {
+        val cur = Prefs.shelfFilter(this)
+        for ((key, chip) in filterChips) {
+            val on = key == cur
+            chip.setBackgroundColor(if (on) INK else CHIP)
+            chip.setTextColor(if (on) PAPER else INK)
+        }
+        val recent = Prefs.shelfSort(this) == Prefs.SORT_RECENT
+        sortBtn.text = getString(
+            if (recent) com.moyue.comic.R.string.shelf_sort_recent
+            else com.moyue.comic.R.string.shelf_sort_title
+        )
+    }
+
+    private fun refreshFilteredView() {
+        val p = params()
+        adapter.grid = grid
+        adapter.submit(applyShelf(snapshot))
+        updateShelfSummary(p.rootPath, p.saf, p.lazyScan, p.excluded.size)
     }
 
     /** 网格里点了一张还没导入的占位卡：回到书架把这一包按需导入 */
@@ -460,18 +592,17 @@ class LibraryActivity : AppCompatActivity() {
         openSeries(card)
     }
 
-    /** 过滤掉「删除记录」隐藏的包，置顶排最前，其余自然序（第9卷在第10卷前） */
-    private fun applyShelf(list: List<VirtualSeries>): List<VirtualSeries> {
-        val hidden = Prefs.hidden(this)
-        val pinned = Prefs.pinned(this)
-        val out = list.filter { it.packageId !in hidden }
-        return out.sortedWith(Comparator { a, b ->
-            val pa = pinned.contains("${a.packageId}:${a.seriesId}")
-            val pb = pinned.contains("${b.packageId}:${b.seriesId}")
-            if (pa != pb) (if (pa) -1 else 1)
-            else ArchiveEngine.compareNatural(a.title, b.title)
-        })
-    }
+    /** 过滤掉隐藏包、按搜索词与阅读状态筛选，置顶排最前，其余按名称或最近阅读排序 */
+    private fun applyShelf(list: List<VirtualSeries>): List<VirtualSeries> =
+        ShelfFilterSort.apply(
+            list = list,
+            hidden = Prefs.hidden(this),
+            pinned = Prefs.pinned(this),
+            filter = Prefs.shelfFilter(this),
+            sort = Prefs.shelfSort(this),
+            query = searchQuery,
+            progressLookup = { ProgressStore.getWork(this, it.packageId, it.seriesId) }
+        )
 
     /**
      * 点卡片。与浏览页同一套规则（见 [ArchiveRouter]）：
@@ -575,6 +706,7 @@ class LibraryActivity : AppCompatActivity() {
             }
             labels.add(getString(com.moyue.comic.R.string.shelf_menu_detail))
             actions.add {
+                SeriesRepo.put(s)
                 startActivity(Intent(this, SeriesActivity::class.java).putExtra("seriesId", s.seriesId))
             }
         } else {
@@ -589,7 +721,7 @@ class LibraryActivity : AppCompatActivity() {
         ))
         actions.add {
             val now = Prefs.togglePinned(this, s.packageId, s.seriesId)
-            adapter.submit(applyShelf(adapter.items))
+            adapter.submit(applyShelf(snapshot))
             statusView.text = getString(
                 if (now) com.moyue.comic.R.string.shelf_pinned_on
                 else com.moyue.comic.R.string.shelf_pinned_off
@@ -651,11 +783,19 @@ class LibraryActivity : AppCompatActivity() {
                     SafScanner.deleteDocument(this@LibraryActivity, s.packagePath)
                 } else {
                     val f = File(s.packagePath)
+                    val targets = if (s.format == "rar") RarVolumes.volumesOf(f) else listOf(f)
+                    var anyNoPerm = false
+                    var anyFailed = false
+                    for (t in targets) {
+                        if (!t.exists()) continue
+                        if (!t.delete()) {
+                            if (!t.canWrite()) anyNoPerm = true else anyFailed = true
+                        }
+                    }
                     when {
-                        !f.exists() -> DeleteResult.OK
-                        f.delete() -> DeleteResult.OK
-                        !f.canWrite() -> DeleteResult.NO_PERMISSION
-                        else -> DeleteResult.FAILED
+                        anyNoPerm -> DeleteResult.NO_PERMISSION
+                        anyFailed -> DeleteResult.FAILED
+                        else -> DeleteResult.OK
                     }
                 }
                 if (r == DeleteResult.OK) purgePackage(pkg, siblings)
