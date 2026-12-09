@@ -491,6 +491,39 @@ class SettingsActivity : AppCompatActivity() {
             schips2.addView(c, lp)
         }
         content.addView(schips2)
+        content.addView(mkSpace(6))
+        content.addView(switchRow(
+            getString(com.moyue.comic.R.string.settings_hq_scale),
+            getString(com.moyue.comic.R.string.settings_hq_scale_desc),
+            Prefs.hqScale(this)
+        ) {
+            Prefs.setHqScale(this, it)
+            Analytics.log(this, "setting_toggle", "mode" to "hq_scale", "ok" to it)
+        })
+        content.addView(switchRow(
+            getString(com.moyue.comic.R.string.settings_rtl),
+            getString(com.moyue.comic.R.string.settings_rtl_desc),
+            Prefs.rtlRead(this)
+        ) {
+            Prefs.setRtlRead(this, it)
+            Analytics.log(this, "setting_toggle", "mode" to "rtl", "ok" to it)
+        })
+        content.addView(switchRow(
+            getString(com.moyue.comic.R.string.settings_split_spread),
+            getString(com.moyue.comic.R.string.settings_split_spread_desc),
+            Prefs.splitSpread(this)
+        ) {
+            Prefs.setSplitSpread(this, it)
+            Analytics.log(this, "setting_toggle", "mode" to "split_spread", "ok" to it)
+        })
+        content.addView(switchRow(
+            getString(com.moyue.comic.R.string.settings_volume_turn),
+            "",
+            Prefs.volumeTurn(this)
+        ) {
+            Prefs.setVolumeTurn(this, it)
+            Analytics.log(this, "setting_toggle", "mode" to "vol_turn", "ok" to it)
+        })
         content.addView(mkLine())
 
         // 缓存

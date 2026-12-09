@@ -51,10 +51,21 @@ class ReaderActivity : AppCompatActivity() {
     private lateinit var loading: TextView
     private lateinit var indicator: TextView
     private lateinit var hint: TextView
+    private lateinit var topOverlay: LinearLayout
+    private lateinit var bottomOverlay: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var topDivider: View
+    private lateinit var fitChip: TextView
+    private lateinit var cropChip: TextView
+    private lateinit var rtlChip: TextView
+    private lateinit var spreadChip: TextView
+    private lateinit var thumbChip: TextView
+    private lateinit var refreshChip: TextView
+    private lateinit var seekBar: android.widget.SeekBar
+    private lateinit var seekLabel: TextView
     private lateinit var zones: LinearLayout
     private lateinit var segArrow: TextView
+    private lateinit var scaleDetector: android.view.ScaleGestureDetector
 
     private var source: PageSource? = null
     private var lastSave = 0L
@@ -72,11 +83,20 @@ class ReaderActivity : AppCompatActivity() {
         val sig: String,
         val sharpenMs: Long = 0L,
         val cuts: IntArray = intArrayOf(0),
-        val cropNote: String = "off"
+        val cropNote: String = "off",
+        val spreadPart: Int = 0,
+        val isSpread: Boolean = false
     )
 
     private var prefetched: Prefetch? = null
     private var prefetchJob: Job? = null
+
+    private var spreadPart = 0
+    private var currentIsSpread = false
+    private var zoomScale = 1f
+    private var panOffsetX = 0f
+    private var panStartX = 0f
+    private var lastTapAt = 0L
 
     /** 适应宽度模式下，页面比屏幕高时允许上下拖动 */
     private var panOffsetY = 0
@@ -232,85 +252,22 @@ class ReaderActivity : AppCompatActivity() {
         rootView = FrameLayout(this)
         rootView.setBackgroundColor(PAPER)
 
-        val column = LinearLayout(this)
-        column.orientation = LinearLayout.VERTICAL
-
-        topBar = LinearLayout(this)
-        topBar.orientation = LinearLayout.HORIZONTAL
-        topBar.gravity = Gravity.CENTER_VERTICAL
-        topBar.setBackgroundColor(PAPER)
-        topBar.setPadding(dp(12), dp(8), dp(12), dp(8))
-
-        // 返回键与其它二级页同一控件、同一位置：顶栏最左，CHIP 底、12sp
-        val back = mkBackChip {
-            saveProgress(true)
-            finish()
-        }
-        topBar.addView(back)
-
-        // 标题用近黑而不是 #555：13sp 在 212PPI 上只有 17px 高，#555 的笔画
-        // 与纸白对比度不足，墨水屏「一淡就糊成一片灰」。字号 +1sp 让笔画更实。
-        // 长书名必须省略在末尾（END）：不加 ellipsize 时默认是把整段文字
-        // 交给 `maxLines=1` 硬裁，末字会被切掉半个，看起来像渲染坏了。
-        val title = mkText(displaySeriesTitle(series.title), 14f, false, INK)
-        title.maxLines = 1
-        title.ellipsize = TextUtils.TruncateAt.END
-        val titleLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        titleLp.marginStart = dp(8)
-        topBar.addView(title, titleLp)
-
-        // 页码 13sp：212PPI 上 12sp ≈ 15.9px，墨迹只有 1~2px；13sp 让
-        // 「第 123 / 223 页」在手臂距离外也能一眼读出来，仍比标题小。
-        indicator = mkText("", 13f, false, INK)
-        topBar.addView(indicator)
-
-        // 段指示箭头：静态、不闪不转圈（墨水屏守则）。仅段数 >1 时可见：
-        // ▼ = 下方还有段，▲ = 已在末段（点上段回看）。
-        //
-        // 1.3.8 从图片区底部移到顶栏页码后面：压在画面底部会盖住最后一行字，
-        // 而它本来就是「说明还有下一段」的提示，放在页码旁边语义更直接。
-        segArrow = mkText("▼", 12f, false, INK2)
-        segArrow.setPadding(dp(6), dp(2), dp(6), dp(2))
-        segArrow.setBackgroundColor(CHIP)
-        segArrow.visibility = View.INVISIBLE
-        val lpArrow = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        lpArrow.marginStart = dp(6)
-        topBar.addView(segArrow, lpArrow)
-
-        column.addView(topBar, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        // 顶栏与图片之间的 1px 分隔线：墨水屏上能让「栏」和「页」界线清楚，
-        // 且它只画一次，不参与任何重排
-        topDivider = mkLine()
-        column.addView(topDivider)
-
+        // 全屏沉浸布局：pageArea 占满整个屏幕高度（释放原 149px 顶栏高度），
+        // 顶栏与底部快捷栏作为浮层叠在上层，显隐完全不改变 pageArea 尺寸，零重排闪动。
         pageArea = FrameLayout(this)
         pageArea.setBackgroundColor(PAPER)
 
         image = ImageView(this)
-        // 位图已经在后台精确缩放到目标像素，这里默认 1:1 贴图。
-        // 用 MATRIX 而不是 FIT_CENTER：适应宽度模式下位图可能比图片区高，
-        // FIT_CENTER 会把它强行塞回框内（等于白做适应宽度），MATRIX 则由我们
-        // 自己算位移，正好可以支持上下拖动。
         image.scaleType = ImageView.ScaleType.MATRIX
         pageArea.addView(image, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        // 三段点击区：左翻页 / 中央切换栏 / 右翻页
-        // 用 OnTouchListener 而不是 OnClickListener：适应宽度模式下这里还要接管上下拖动，
-        // 手势与点击必须在同一处决策，否则拖动会被当成翻页。
         zones = LinearLayout(this)
         zones.orientation = LinearLayout.HORIZONTAL
         val left = View(this); val mid = View(this); val right = View(this)
-        // 点击语义在 tap 时由 zoneTap 决定：有段时上/下 = 上/下一段（首末段直通翻页），
-        // 无段时左/右 = 上/下一页（与 1.3.7 完全一致）。朝向在 updateSegUi 里切换。
-        installZone(left) { zoneTap(-1) }
-        installZone(right) { zoneTap(1) }
+        installZone(left) { zoneTap(-1, horizontal = true) }
+        installZone(right) { zoneTap(1, horizontal = true) }
         installZone(mid) { toggleBar() }
         zones.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         zones.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
@@ -325,8 +282,6 @@ class ReaderActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
         lpL.gravity = Gravity.CENTER
-        // 默认不可见：只有「第一页」或「页面为空」时才显示。
-        // 每翻一页都把提示设成 VISIBLE，在墨水屏上等于强制刷一次白 —— 又慢又重残影。
         loading.visibility = View.INVISIBLE
         pageArea.addView(loading, lpL)
 
@@ -341,32 +296,248 @@ class ReaderActivity : AppCompatActivity() {
         lpHint.setMargins(dp(12), 0, 0, dp(16))
         pageArea.addView(hint, lpHint)
 
-        column.addView(pageArea, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-
-        rootView.addView(column, FrameLayout.LayoutParams(
+        rootView.addView(pageArea, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
+
+        // 顶部浮层工具栏（默认隐藏，点击中央区域呼出）
+        topOverlay = LinearLayout(this)
+        topOverlay.orientation = LinearLayout.VERTICAL
+        topOverlay.setBackgroundColor(PAPER)
+        topOverlay.visibility = View.GONE
+
+        topBar = LinearLayout(this)
+        topBar.orientation = LinearLayout.HORIZONTAL
+        topBar.gravity = Gravity.CENTER_VERTICAL
+        topBar.setBackgroundColor(PAPER)
+        topBar.setPadding(dp(12), dp(8), dp(12), dp(8))
+
+        val back = mkBackChip {
+            saveProgress(true)
+            finish()
+        }
+        topBar.addView(back)
+
+        val title = mkText(displaySeriesTitle(series.title), 14f, false, INK)
+        title.maxLines = 1
+        title.ellipsize = TextUtils.TruncateAt.END
+        val titleLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        titleLp.marginStart = dp(8)
+        topBar.addView(title, titleLp)
+
+        indicator = mkText("", 13f, false, INK)
+        topBar.addView(indicator)
+
+        segArrow = mkText("▼", 12f, false, INK2)
+        segArrow.setPadding(dp(6), dp(2), dp(6), dp(2))
+        segArrow.setBackgroundColor(CHIP)
+        segArrow.visibility = View.INVISIBLE
+        val lpArrow = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lpArrow.marginStart = dp(6)
+        topBar.addView(segArrow, lpArrow)
+
+        topOverlay.addView(topBar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        topDivider = mkLine()
+        topOverlay.addView(topDivider)
+
+        rootView.addView(topOverlay, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP
+        ))
+
+        // 底部浮层快捷栏（进度条 + 两行快捷控制）
+        bottomOverlay = LinearLayout(this)
+        bottomOverlay.orientation = LinearLayout.VERTICAL
+        bottomOverlay.setBackgroundColor(PAPER)
+        bottomOverlay.visibility = View.GONE
+        bottomOverlay.addView(mkLine())
+
+        val seekRow = LinearLayout(this)
+        seekRow.orientation = LinearLayout.HORIZONTAL
+        seekRow.gravity = Gravity.CENTER_VERTICAL
+        seekRow.setPadding(dp(12), dp(8), dp(12), dp(4))
+        seekBar = android.widget.SeekBar(this)
+        seekBar.max = (total - 1).coerceAtLeast(0)
+        seekBar.progress = index.coerceIn(0, seekBar.max)
+        seekBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) seekLabel.text = "${progress + 1} / $total"
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+                val targetIdx = (sb?.progress ?: index).coerceIn(0, (total - 1).coerceAtLeast(0))
+                if (targetIdx != index) {
+                    index = targetIdx
+                    spreadPart = 0
+                    panOffsetY = 0
+                    panOffsetX = 0f
+                    zoomScale = 1f
+                    render()
+                }
+            }
+        })
+        seekLabel = mkText("${index + 1} / $total", 12f, false, INK)
+        seekLabel.setPadding(dp(8), 0, 0, 0)
+        seekRow.addView(seekBar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        seekRow.addView(seekLabel)
+        bottomOverlay.addView(seekRow)
+
+        fun mkQuickRow(): LinearLayout {
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(dp(8), dp(4), dp(8), dp(6))
+            return r
+        }
+
+        val barRow1 = mkQuickRow()
+        val barRow2 = mkQuickRow()
+
+        fun quickChip(row: LinearLayout, onClick: () -> Unit): TextView {
+            val t = mkText("", 12f, false, INK)
+            t.gravity = Gravity.CENTER
+            t.setPadding(dp(4), dp(9), dp(4), dp(9))
+            t.setBackgroundColor(CHIP)
+            t.maxLines = 1
+            t.ellipsize = TextUtils.TruncateAt.END
+            t.setOnClickListener { onClick() }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            row.addView(t, lp)
+            return t
+        }
+
+        fitChip = quickChip(barRow1) {
+            val next = if (Prefs.fitMode(this) == Prefs.FIT_WIDTH) Prefs.FIT_PAGE else Prefs.FIT_WIDTH
+            Prefs.setFitMode(this, next)
+            updateQuickBar()
+            restoreSeg = -1
+            segIndex = 0
+            panOffsetY = 0
+            panOffsetX = 0f
+            zoomScale = 1f
+            render()
+        }
+        cropChip = quickChip(barRow1) { showCropBookDialog() }
+        rtlChip = quickChip(barRow1) {
+            Prefs.setRtlRead(this, !Prefs.rtlRead(this))
+            updateQuickBar()
+            toast(getString(
+                if (Prefs.rtlRead(this)) com.moyue.comic.R.string.reader_dir_rtl
+                else com.moyue.comic.R.string.reader_dir_ltr
+            ))
+            if (Prefs.splitSpread(this) && currentIsSpread) {
+                panOffsetY = 0
+                render()
+            }
+        }
+        spreadChip = quickChip(barRow1) {
+            Prefs.setSplitSpread(this, !Prefs.splitSpread(this))
+            spreadPart = 0
+            panOffsetY = 0
+            panOffsetX = 0f
+            zoomScale = 1f
+            updateQuickBar()
+            render()
+        }
+
+        thumbChip = quickChip(barRow2) {
+            val src = source ?: return@quickChip
+            toggleBar()
+            PageGridDialog(this, total, index, src) { pos ->
+                if (pos != index) {
+                    index = pos
+                    spreadPart = 0
+                    panOffsetY = 0
+                    panOffsetX = 0f
+                    zoomScale = 1f
+                    render()
+                }
+            }.show()
+        }
+        thumbChip.text = getString(com.moyue.comic.R.string.reader_thumb)
+
+        refreshChip = quickChip(barRow2) {
+            val ok = EinkRefresh.fullRefresh(image)
+            if (!ok && Prefs.flashFallback(this)) EinkRefresh.flash(rootView)
+        }
+        refreshChip.text = getString(com.moyue.comic.R.string.reader_full_refresh)
+
+        val settingsChip = quickChip(barRow2) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        settingsChip.text = getString(com.moyue.comic.R.string.reader_menu_quality)
+
+        bottomOverlay.addView(barRow1)
+        bottomOverlay.addView(barRow2)
+        rootView.addView(bottomOverlay, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ))
+
+        scaleDetector = android.view.ScaleGestureDetector(
+            this,
+            object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                    val next = (zoomScale * detector.scaleFactor).coerceIn(1f, 2.5f)
+                    if (kotlin.math.abs(next - zoomScale) > 0.005f) {
+                        zoomScale = next
+                        current?.let { applyMatrix(it, pageBox()) }
+                    }
+                    return true
+                }
+            }
+        )
+
+        updateQuickBar()
         return rootView
     }
 
-    /**
-     * 工具栏显隐：用 INVISIBLE 而不是 GONE。
-     * GONE 会把高度让给图片，导致整页重排一次 —— 墨水屏上那是一次可见的闪动，
-     * 而且字号会跟着重算。INVISIBLE 保住占位，只切换可见性。
-     */
+    private fun updateQuickBar() {
+        val fitW = Prefs.fitMode(this) == Prefs.FIT_WIDTH
+        fitChip.text = getString(
+            if (fitW) com.moyue.comic.R.string.settings_fit_width
+            else com.moyue.comic.R.string.settings_fit_page
+        )
+        val cfg = cropConfigFor(index)
+        cropChip.text = when {
+            cfg.manual != null -> getString(com.moyue.comic.R.string.reader_crop_manual_short)
+            cfg.level == PixelMath.CropLevel.OFF -> getString(com.moyue.comic.R.string.settings_crop_off)
+            cfg.level == PixelMath.CropLevel.STANDARD -> getString(com.moyue.comic.R.string.settings_crop_standard)
+            else -> getString(com.moyue.comic.R.string.settings_crop_conservative)
+        }
+        rtlChip.text = getString(
+            if (Prefs.rtlRead(this)) com.moyue.comic.R.string.reader_dir_rtl
+            else com.moyue.comic.R.string.reader_dir_ltr
+        )
+        spreadChip.text = getString(
+            if (Prefs.splitSpread(this)) com.moyue.comic.R.string.reader_spread_on
+            else com.moyue.comic.R.string.reader_spread_off
+        )
+        val maxIdx = (total - 1).coerceAtLeast(0)
+        seekBar.max = maxIdx
+        seekBar.progress = index.coerceIn(0, maxIdx)
+        seekLabel.text = "${index + 1} / $total"
+    }
+
     private fun toggleBar() {
-        val on = topBar.visibility != View.VISIBLE
-        topBar.visibility = if (on) View.VISIBLE else View.INVISIBLE
-        topDivider.visibility = if (on) View.VISIBLE else View.INVISIBLE
+        val on = topOverlay.visibility != View.VISIBLE
+        val vis = if (on) View.VISIBLE else View.GONE
+        topOverlay.visibility = vis
+        bottomOverlay.visibility = vis
+        if (on) updateQuickBar()
     }
 
     private fun flip(delta: Int) {
         val target = index + delta
         if (target < 0 || target >= total) return
         index = target
+        spreadPart = 0
         panOffsetY = 0   // 翻页回到页首，不要接着上一页的滚动位置
+        panOffsetX = 0f
+        zoomScale = 1f
         flips++
         Analytics.log(this, "page_flip", "index" to index, "total" to total,
             "from" to (index - delta), "fmt" to series.format, "solid" to (source?.solid ?: false))
@@ -374,20 +545,75 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     /**
-     * 三段点击区的点击语义（1.3.8）。
+     * 三段点击区的点击语义（1.3.8 + 2.1 双页拆分）。
      *
      * 有段（适应宽度溢出）：区为竖三段，上 = 上一段、下 = 下一段，
      * 首/末段再按同方向直通上/下一页；无段：横三段，左/右 = 上/下一页，
-     * 与 1.3.7 完全一致。中央永远是工具栏。
+     * 命中双页跨页时先在同一页的半页之间步进。中央永远是工具栏。
      */
-    private fun zoneTap(dir: Int) {
-        if (segStarts.size > 1) stepSegment(dir) else flip(dir)
+    private fun zoneTap(dir: Int, horizontal: Boolean = false) {
+        if (segStarts.size > 1) {
+            stepSegment(dir)
+        } else {
+            val step = if (horizontal && Prefs.rtlRead(this)) -dir else dir
+            if (currentIsSpread && Prefs.splitSpread(this)) {
+                if (step > 0 && spreadPart == 0) {
+                    spreadPart = 1
+                    panOffsetY = 0
+                    panOffsetX = 0f
+                    zoomScale = 1f
+                    render()
+                    return
+                } else if (step < 0 && spreadPart == 1) {
+                    spreadPart = 0
+                    panOffsetY = 0
+                    panOffsetX = 0f
+                    zoomScale = 1f
+                    render()
+                    return
+                }
+            }
+            flip(step)
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (Prefs.volumeTurn(this)) {
+            when (keyCode) {
+                android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    zoneTap(1)
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
+                    zoneTap(-1)
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     /** 段切换 = 同一位图改 matrix 平移，零解码；预取链路不变（仍预取下一页） */
     private fun stepSegment(dir: Int) {
         val next = segIndex + dir
         if (next < 0 || next >= segStarts.size) {
+            if (currentIsSpread && Prefs.splitSpread(this)) {
+                if (dir > 0 && spreadPart == 0) {
+                    spreadPart = 1
+                    panOffsetY = 0
+                    panOffsetX = 0f
+                    zoomScale = 1f
+                    render()
+                    return
+                } else if (dir < 0 && spreadPart == 1) {
+                    spreadPart = 0
+                    panOffsetY = 0
+                    panOffsetX = 0f
+                    zoomScale = 1f
+                    render()
+                    return
+                }
+            }
             flip(dir)
             return
         }
@@ -443,12 +669,7 @@ class ReaderActivity : AppCompatActivity() {
         val h = pageArea.height
         if (w > 0 && h > 0) return intArrayOf(w, h)
         val dm = resources.displayMetrics
-        val barH = topBar.height.takeIf { it > 0 } ?: dp(36)
-        val lineH = dp(1)
-        return intArrayOf(
-            dm.widthPixels,
-            (dm.heightPixels - barH - lineH).coerceAtLeast(1)
-        )
+        return intArrayOf(dm.widthPixels, dm.heightPixels.coerceAtLeast(1))
     }
 
     private fun render() {
@@ -473,8 +694,13 @@ class ReaderActivity : AppCompatActivity() {
         val crop = cfg.level
         val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
         val sharpen = Prefs.sharpenLevel(this)
+        val hqScale = Prefs.hqScale(this)
+        val contrast = Prefs.contrastLevel(this)
+        val splitSpread = Prefs.splitSpread(this)
+        val rtl = Prefs.rtlRead(this)
+        val part = spreadPart
         val target = index   // 快速连点翻页时，只认最后一次请求
-        renderSig = renderSignature(box, cfg, fitWidth, sharpen)
+        renderSig = renderSignature(box, cfg, fitWidth, sharpen, hqScale, contrast, splitSpread, part, rtl)
 
         // 页码**先不更新**：等位图真正贴上去再改。
         // 旧实现这里就改页码，而解码还要几十到几百毫秒，于是出现「页码说第 12 页、
@@ -486,11 +712,11 @@ class ReaderActivity : AppCompatActivity() {
         // 连点三下等于串行解码三页，越点越卡。
         renderJob?.cancel()
         renderJob = lifecycleScope.launch {
-            // 预取的图只有在「页号 + 画质签名」都对得上时才能用；
+            // 预取的图只有在「页号 + 半页 + 画质签名」都对得上时才能用；
             // 用户在设置里改过适配方式/裁边后又翻页，旧图就是错的那一张。
             val cached = prefetched
             prefetched = null
-            val usable = cached?.takeIf { it.index == target && it.sig == renderSig }
+            val usable = cached?.takeIf { it.index == target && it.spreadPart == part && it.sig == renderSig }
             if (cached != null && usable == null) PageImage.recycleQuietly(cached.bitmap)
 
             val result = if (usable != null) {
@@ -501,14 +727,18 @@ class ReaderActivity : AppCompatActivity() {
                 ReaderStats.lastPageW = hit.width
                 ReaderStats.lastPageH = hit.height
                 ReaderStats.lastCropNote = usable.cropNote
-                PageImage.Result(hit, usable.cropped, usable.sharpenMs, usable.cuts, usable.cropNote)
+                PageImage.Result(
+                    hit, usable.cropped, usable.sharpenMs, usable.cuts, usable.cropNote, usable.isSpread
+                )
             } else withContext(Dispatchers.IO) {
                 val t0 = System.currentTimeMillis()
                 var made: Bitmap? = null
                 try {
                     val raw = source?.decode(target, box[0], box[1], fitWidth)
                     val prepared = PageImage.prepare(
-                        raw, box[0], box[1], crop, fitWidth, sharpen, cfg.manual, cfg.marginPct
+                        raw, box[0], box[1], crop, fitWidth, sharpen, cfg.manual, cfg.marginPct,
+                        hqScale = hqScale, contrast = contrast,
+                        splitSpread = splitSpread, spreadSecond = (part == 1), rtl = rtl
                     )
                     made = prepared.bitmap
                     ReaderStats.lastDecodeMs = System.currentTimeMillis() - t0
@@ -547,6 +777,10 @@ class ReaderActivity : AppCompatActivity() {
             }
             // 不显式 recycle 上一张：交给 GC，避免绘制中的位图被回收导致崩溃
             current = bmp
+            currentIsSpread = result.isSpread
+            if (!currentIsSpread) spreadPart = 0
+            zoomScale = 1f
+            panOffsetX = 0f
             // 关键：setImageBitmap 会把位图包成 BitmapDrawable，按其内部
             // 「targetDensity(=displayMetrics.densityDpi) / bitmap.density」缩放后再
             // 交给 MATRIX 矩阵。本机 densityDpi=300 而解码位图默认密度是
@@ -586,17 +820,25 @@ class ReaderActivity : AppCompatActivity() {
         box: IntArray,
         cfg: CropConfig.Resolved,
         fitWidth: Boolean,
-        sharpen: PixelMath.SharpenLevel
-    ): String = "${box[0]}x${box[1]}|${cfg.sig()}|$fitWidth|${sharpen.code}"
+        sharpen: PixelMath.SharpenLevel,
+        hqScale: Boolean,
+        contrast: PixelMath.ContrastLevel,
+        splitSpread: Boolean,
+        part: Int,
+        rtl: Boolean
+    ): String = "${box[0]}x${box[1]}|${cfg.sig()}|$fitWidth|${sharpen.code}|$hqScale|${contrast.code}|$splitSpread|$part|$rtl"
 
     /**
-     * 预取下一页。
+     * 预取下一页（或同一双页跨页的第二半）。
      *
      * 只预取一页：A7 + 1GB 上留两张整页位图（约 1.4MB）是上限，
      * 再多就开始和系统抢内存。命中时翻页是「零解码」的。
      */
     private fun startPrefetch() {
-        val next = index + 1
+        val splitSpread = Prefs.splitSpread(this)
+        val sameSpreadSecond = currentIsSpread && splitSpread && spreadPart == 0
+        val next = if (sameSpreadSecond) index else index + 1
+        val nextPart = if (sameSpreadSecond) 1 else 0
         if (next >= total) return
         // 签名必须按**下一页**的配置算：按书裁边 / 手动框可能逐页不同
         // （奇偶页、单页框），拿当前页的 renderSig 判早退会误判，
@@ -606,8 +848,11 @@ class ReaderActivity : AppCompatActivity() {
         if (box[0] <= 0 || box[1] <= 0) return
         val fitWidth = Prefs.fitMode(this) == Prefs.FIT_WIDTH
         val sharpen = Prefs.sharpenLevel(this)
-        val sig = renderSignature(box, cfg, fitWidth, sharpen)
-        if (prefetched?.index == next && prefetched?.sig == sig) return
+        val hqScale = Prefs.hqScale(this)
+        val contrast = Prefs.contrastLevel(this)
+        val rtl = Prefs.rtlRead(this)
+        val sig = renderSignature(box, cfg, fitWidth, sharpen, hqScale, contrast, splitSpread, nextPart, rtl)
+        if (prefetched?.index == next && prefetched?.spreadPart == nextPart && prefetched?.sig == sig) return
 
         prefetchJob?.cancel()
 
@@ -617,17 +862,21 @@ class ReaderActivity : AppCompatActivity() {
             var madeSharpenMs = 0L
             var madeCuts = intArrayOf(0)
             var madeCropNote = "off"
+            var madeIsSpread = false
             val bmp = withContext(Dispatchers.IO) {
                 try {
                     val raw = source?.decode(next, box[0], box[1], fitWidth)
                     val prepared = PageImage.prepare(
-                        raw, box[0], box[1], cfg.level, fitWidth, sharpen, cfg.manual, cfg.marginPct
+                        raw, box[0], box[1], cfg.level, fitWidth, sharpen, cfg.manual, cfg.marginPct,
+                        hqScale = hqScale, contrast = contrast,
+                        splitSpread = splitSpread, spreadSecond = (nextPart == 1), rtl = rtl
                     )
                     made = prepared.bitmap
                     madeCropped = prepared.cropped
                     madeSharpenMs = prepared.sharpenMs
                     madeCuts = prepared.cuts
                     madeCropNote = prepared.cropNote
+                    madeIsSpread = prepared.isSpread
                     // 取消发生在解码途中：先把这张还回去再抛，避免白占几百 KB
                     ensureActive()
                     prepared.bitmap
@@ -638,13 +887,15 @@ class ReaderActivity : AppCompatActivity() {
                     null
                 }
             } ?: return@launch
-            if (isFinishing || isDestroyed || next != index + 1) {
+            if (isFinishing || isDestroyed || (next != index && next != index + 1)) {
                 PageImage.recycleQuietly(bmp)
                 return@launch
             }
             // 换掉旧的预取（可能已经过期）
             PageImage.recycleQuietly(prefetched?.bitmap)
-            prefetched = Prefetch(next, bmp, madeCropped, sig, madeSharpenMs, madeCuts, madeCropNote)
+            prefetched = Prefetch(
+                next, bmp, madeCropped, sig, madeSharpenMs, madeCuts, madeCropNote, nextPart, madeIsSpread
+            )
         }
     }
 
@@ -662,6 +913,23 @@ class ReaderActivity : AppCompatActivity() {
      * 贴图片区顶边，余白全部在页尾；只有整页装得下的单段页才居中。
      */
     private fun applyMatrix(bmp: Bitmap, box: IntArray) {
+        if (zoomScale > 1.001f) {
+            val scaledW = bmp.width * zoomScale
+            val scaledH = bmp.height * zoomScale
+            val maxPanX = ((scaledW - box[0]) / 2f).coerceAtLeast(0f)
+            panOffsetX = panOffsetX.coerceIn(-maxPanX, maxPanX)
+            val tx = (box[0] - scaledW) / 2f + panOffsetX
+            panMinY = 0
+            panMaxY = (scaledH - box[1]).toInt().coerceAtLeast(0)
+            panOffsetY = panOffsetY.coerceIn(panMinY, panMaxY)
+            val ty = if (scaledH <= box[1]) (box[1] - scaledH) / 2f else -panOffsetY.toFloat()
+            val m = android.graphics.Matrix()
+            m.setScale(zoomScale, zoomScale)
+            m.postTranslate(tx, ty)
+            image.imageMatrix = m
+            image.clipBounds = null
+            return
+        }
         val top = segStarts.getOrElse(segIndex) { 0 }
         val bottom = if (segIndex + 1 < segStarts.size) segStarts[segIndex + 1] else bmp.height
         val chunkH = (bottom - top).coerceAtLeast(1)
@@ -686,12 +954,9 @@ class ReaderActivity : AppCompatActivity() {
     /**
      * 三段点击区的手势处理。
      *
-     * 适应宽度模式下页面比屏幕高，需要上下拖动；但只要指移动超过阈值就
-     * 判定为拖动或者长按，**不再触发点击**，否则想往上拖一点就会翻页。
-     *
-     * 长按（按住 550ms 不动）弹页面菜单：跳页 / 书签 / 标记已读 / 画质 / 退出。
-     * 用「按下起计时、移动或抬起取消」的方式判定，而不是 setOnLongClickListener ——
-     * 后者与这里自己消费 ACTION_DOWN 的触摸协议冲突，两者只能活一个。
+     * 适应宽度模式下页面比屏幕高，需要上下拖动；支持双指捏合缩放（1x–2.5x）
+     * 与放大后的二维平移、双击还原 1:1；只要手指移动超过阈值就判定为拖动/长按，
+     * **不再触发点击**，否则想往上拖一点就会翻页。
      */
     private fun installZone(v: View, onClick: () -> Unit) {
         var hold: Runnable? = null
@@ -702,11 +967,18 @@ class ReaderActivity : AppCompatActivity() {
         // 必须消费 ACTION_DOWN（返回 true），否则后续 MOVE/UP 根本不会送到这个 View，
         // 拖动就永远接不到；点击改为在 UP 里自己判定。
         v.setOnTouchListener { _, ev ->
+            scaleDetector.onTouchEvent(ev)
+            if (ev.pointerCount > 1 || scaleDetector.isInProgress) {
+                cancelHold()
+                panned = true
+                return@setOnTouchListener true
+            }
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     panTouchY = ev.y
                     panTouchX = ev.x
                     panStartOffset = panOffsetY
+                    panStartX = panOffsetX
                     panned = false
                     val r = Runnable {
                         hold = null
@@ -721,21 +993,51 @@ class ReaderActivity : AppCompatActivity() {
                     val moved = kotlin.math.abs(ev.y - panTouchY) > dp(8) ||
                         kotlin.math.abs(ev.x - panTouchX) > dp(8)
                     if (moved) cancelHold()
-                    if (panMaxY <= panMinY) return@setOnTouchListener true
+                    val zoomed = zoomScale > 1.001f
+                    if (!zoomed && panMaxY <= panMinY) return@setOnTouchListener true
                     val dy = (panTouchY - ev.y).toInt()
-                    if (!panned && kotlin.math.abs(dy) < dp(6)) return@setOnTouchListener true
-                    panned = true
-                    val next = (panStartOffset + dy).coerceIn(panMinY, panMaxY)
-                    if (next != panOffsetY) {
-                        panOffsetY = next
-                        current?.let { applyMatrix(it, pageBox()) }
+                    val dx = ev.x - panTouchX
+                    if (!panned && kotlin.math.abs(dy) < dp(6) && (!zoomed || kotlin.math.abs(dx) < dp(6))) {
+                        return@setOnTouchListener true
                     }
+                    panned = true
+                    var changed = false
+                    if (panMaxY > panMinY) {
+                        val nextY = (panStartOffset + dy).coerceIn(panMinY, panMaxY)
+                        if (nextY != panOffsetY) {
+                            panOffsetY = nextY
+                            changed = true
+                        }
+                    }
+                    if (zoomed) {
+                        val nextX = panStartX + dx
+                        if (kotlin.math.abs(nextX - panOffsetX) > 0.5f) {
+                            panOffsetX = nextX
+                            changed = true
+                        }
+                    }
+                    if (changed) current?.let { applyMatrix(it, pageBox()) }
                     true
                 }
                 android.view.MotionEvent.ACTION_UP -> {
                     cancelHold()
-                    if (!panned) onClick()
-                    else if (panMaxY > panMinY) {
+                    if (!panned) {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (zoomScale > 1.001f) {
+                            if (now - lastTapAt < 300L) {
+                                zoomScale = 1f
+                                panOffsetX = 0f
+                                panOffsetY = segStarts.getOrElse(segIndex) { 0 }
+                                current?.let { applyMatrix(it, pageBox()) }
+                                lastTapAt = 0L
+                            } else {
+                                lastTapAt = now
+                            }
+                        } else {
+                            lastTapAt = now
+                            onClick()
+                        }
+                    } else if (zoomScale <= 1.001f && panMaxY > panMinY) {
                         // 拖动是微调：落定后把段号同步到当前偏移所在段。
                         // 只在 UP 改指示器，拖动过程中不刷文字（墨水屏残影）
                         val at = segmentAt(panOffsetY)
@@ -877,6 +1179,7 @@ class ReaderActivity : AppCompatActivity() {
                 "mode" to (selLvl ?: "global"), "n" to selMar, "index" to index + 1)
             restoreSeg = -1
             segIndex = 0
+            updateQuickBar()
             render()
         }
 
@@ -1040,13 +1343,9 @@ class ReaderActivity : AppCompatActivity() {
      * ColorMatrix 由渲染管线做，几乎零成本，而且开关时不用重新解码。
      */
     private fun applyContrast() {
-        val level = Prefs.contrastLevel(this)
-        if (level == PixelMath.ContrastLevel.OFF) {
-            image.colorFilter = null
-        } else {
-            val cm = ColorMatrix(PixelMath.contrastMatrix(level))
-            image.colorFilter = ColorMatrixColorFilter(cm)
-        }
+        // S 曲线色阶 LUT 已在 PageImage.prepare() 内合入像素处理，
+        // 仅当关闭高精度缩放或未走 prepare 时兜底，避免双重压暗。
+        image.colorFilter = null
     }
 
     /**
@@ -1095,8 +1394,14 @@ class ReaderActivity : AppCompatActivity() {
                 box,
                 cropConfigFor(index),
                 Prefs.fitMode(this) == Prefs.FIT_WIDTH,
-                Prefs.sharpenLevel(this)
+                Prefs.sharpenLevel(this),
+                Prefs.hqScale(this),
+                Prefs.contrastLevel(this),
+                Prefs.splitSpread(this),
+                spreadPart,
+                Prefs.rtlRead(this)
             )
+            updateQuickBar()
             if (sig != renderSig) {
                 // 画质/适配方式变了，预取的那张是按旧参数做的，留着会串味
                 PageImage.recycleQuietly(prefetched?.bitmap)

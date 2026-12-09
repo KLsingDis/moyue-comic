@@ -290,27 +290,48 @@ object PixelMath {
         val threshold = paperThreshold(w, h, argb)
         val ink = if (level.despeckle) inkMask(argb, w, h, threshold) else null
 
-        // 逐边向内扫描：全白的行/列直接跳过，碰到第一条含任何墨色的行/列就停。
-        // 绝不越过它继续找内容 —— 越过去就是 1.3.4 吃掉浅色线稿的根因。
-        var top = 0
-        while (top < h && rowBlank(argb, ink, top * w, w, threshold)) top++
-        if (top >= h) {
+        // 边缘扫描黑线 / 装订暗影剥离（Crop 3.0）：
+        // 先分别探测四边外缘的薄暗带宽度，再用裁剪后的内部范围 [scanL..scanR, scanT..scanB]
+        // 扫描白边，防止左/右黑框连带卡住上/下白边扫描。
+        val maxEdge = maxOf(2, (minOf(w, h) * 0.015f).toInt()).coerceAtMost(6)
+        val gapNeed = 3
+        val skipL = skipEdgeBlackLeft(argb, ink, w, h, threshold, maxEdge, gapNeed)
+        val skipR = skipEdgeBlackRight(argb, ink, w, h, skipL, threshold, maxEdge, gapNeed)
+        val skipT = skipEdgeBlackTop(argb, ink, w, h, threshold, maxEdge, gapNeed, skipL, w - skipR)
+        val skipB = skipEdgeBlackBottom(argb, ink, w, h, skipT, threshold, maxEdge, gapNeed, skipL, w - skipR)
+        val scanL = skipL
+        val scanR = w - skipR
+        val scanT = skipT
+        val scanB = h - skipB
+        val scanW = scanR - scanL
+
+        var top = scanT
+        while (top < scanB && rowBlank(argb, ink, top * w + scanL, scanW, threshold)) top++
+        if (top >= scanB) {
             reasonOut?.set(0, CROP_REASON_GUARD)   // 整页都是白边，判不出内容
             return null
         }
 
-        var bottom = h - 1
-        while (bottom > top && rowBlank(argb, ink, bottom * w, w, threshold)) bottom--
+        var bottom = scanB - 1
+        while (bottom > top && rowBlank(argb, ink, bottom * w + scanL, scanW, threshold)) bottom--
+        if (level.despeckle) {
+            val pageSkip = skipFooterPageNumber(argb, ink, w, h, top, bottom, threshold, scanL, scanW)
+            if (pageSkip > 0) {
+                bottom -= pageSkip
+                while (bottom > top && rowBlank(argb, ink, bottom * w + scanL, scanW, threshold)) bottom--
+            }
+        }
 
-        var left = 0
-        while (left < w && colBlank(argb, ink, left, w, h, threshold)) left++
-        if (left >= w) {
+        val scanH = bottom - top + 1
+        var left = scanL
+        while (left < scanR && colBlankOffset(argb, ink, left, w, top, scanH, threshold)) left++
+        if (left >= scanR) {
             reasonOut?.set(0, CROP_REASON_GUARD)
             return null
         }
 
-        var right = w - 1
-        while (right > left && colBlank(argb, ink, right, w, h, threshold)) right--
+        var right = scanR - 1
+        while (right > left && colBlankOffset(argb, ink, right, w, top, scanH, threshold)) right--
 
         // 双轴内容占比护栏：内容框太窄或太矮，说明扫描停在脏点/纸纹上，不是真的
         // 内容区。允许左右/上下不对称，但两个轴都必须够大。
@@ -836,4 +857,318 @@ object PixelMath {
     }
 
     private fun clamp255(v: Int): Int = if (v < 0) 0 else if (v > 255) 255 else v
+
+    // ---------------- Crop 3.0 边缘黑线与页码穿透 ----------------
+
+    private fun colBlankOffset(
+        px: IntArray,
+        ink: BooleanArray?,
+        x: Int,
+        stride: Int,
+        startY: Int,
+        lenY: Int,
+        threshold: Int
+    ): Boolean {
+        var i = startY * stride + x
+        var y = 0
+        while (y < lenY) {
+            val dark = if (ink != null) ink[i] else luma(px[i]) < threshold
+            if (dark) return false
+            i += stride
+            y++
+        }
+        return true
+    }
+
+    private fun skipEdgeBlackTop(
+        px: IntArray, ink: BooleanArray?, w: Int, h: Int, thr: Int, maxEdge: Int, gapNeed: Int,
+        xStart: Int, xEnd: Int
+    ): Int {
+        val span = xEnd - xStart
+        if (span <= 0) return 0
+        var darkEnd = 0
+        while (darkEnd < maxEdge && darkEnd < h && !rowBlank(px, ink, darkEnd * w + xStart, span, thr)) darkEnd++
+        if (darkEnd == 0 || darkEnd > maxEdge) return 0
+        var gap = 0
+        while (darkEnd + gap < h && gap < gapNeed && rowBlank(px, ink, (darkEnd + gap) * w + xStart, span, thr)) gap++
+        return if (gap >= gapNeed) darkEnd else 0
+    }
+
+    private fun skipEdgeBlackBottom(
+        px: IntArray, ink: BooleanArray?, w: Int, h: Int, top: Int, thr: Int, maxEdge: Int, gapNeed: Int,
+        xStart: Int, xEnd: Int
+    ): Int {
+        val span = xEnd - xStart
+        if (span <= 0) return 0
+        var darkEnd = 0
+        while (darkEnd < maxEdge && h - 1 - darkEnd > top &&
+            !rowBlank(px, ink, (h - 1 - darkEnd) * w + xStart, span, thr)
+        ) darkEnd++
+        if (darkEnd == 0 || darkEnd > maxEdge) return 0
+        var gap = 0
+        while (h - 1 - darkEnd - gap > top && gap < gapNeed &&
+            rowBlank(px, ink, (h - 1 - darkEnd - gap) * w + xStart, span, thr)
+        ) gap++
+        return if (gap >= gapNeed) darkEnd else 0
+    }
+
+    private fun skipEdgeBlackLeft(
+        px: IntArray, ink: BooleanArray?, w: Int, h: Int, thr: Int, maxEdge: Int, gapNeed: Int
+    ): Int {
+        val yStart = maxEdge.coerceAtMost(h / 4)
+        val lenY = (h - yStart * 2).coerceAtLeast(1)
+        var darkEnd = 0
+        while (darkEnd < maxEdge && darkEnd < w && !colBlankOffset(px, ink, darkEnd, w, yStart, lenY, thr)) darkEnd++
+        if (darkEnd == 0 || darkEnd > maxEdge) return 0
+        var gap = 0
+        while (darkEnd + gap < w && gap < gapNeed && colBlankOffset(px, ink, darkEnd + gap, w, yStart, lenY, thr)) gap++
+        return if (gap >= gapNeed) darkEnd else 0
+    }
+
+    private fun skipEdgeBlackRight(
+        px: IntArray, ink: BooleanArray?, w: Int, h: Int, left: Int, thr: Int, maxEdge: Int, gapNeed: Int
+    ): Int {
+        val yStart = maxEdge.coerceAtMost(h / 4)
+        val lenY = (h - yStart * 2).coerceAtLeast(1)
+        var darkEnd = 0
+        while (darkEnd < maxEdge && w - 1 - darkEnd > left &&
+            !colBlankOffset(px, ink, w - 1 - darkEnd, w, yStart, lenY, thr)
+        ) darkEnd++
+        if (darkEnd == 0 || darkEnd > maxEdge) return 0
+        var gap = 0
+        while (w - 1 - darkEnd - gap > left && gap < gapNeed &&
+            colBlankOffset(px, ink, w - 1 - darkEnd - gap, w, yStart, lenY, thr)
+        ) gap++
+        return if (gap >= gapNeed) darkEnd else 0
+    }
+
+    /**
+     * 标准档穿透页底孤立页码（借鉴 KCC `--cropping 2`）：
+     * 仅当底缘高度 <= 5% 页高、每行墨宽 <= 12% 页宽，且上方紧邻 >= 5 行纯白隔离带时，
+     * 才跳过页码回到主版心底边；任何全宽画格/长台词均不满足此条件，绝不误切。
+     */
+    private fun skipFooterPageNumber(
+        px: IntArray, ink: BooleanArray?, w: Int, h: Int, top: Int, bottom: Int, thr: Int,
+        scanL: Int, scanW: Int
+    ): Int {
+        val maxNumH = maxOf(6, (h * 0.05f).toInt())
+        val maxInkPerRow = maxOf(4, (w * 0.12f).toInt())
+        val gapNeed = maxOf(5, (h * 0.015f).toInt())
+        var y = bottom
+        var numRows = 0
+        while (y > top && numRows <= maxNumH) {
+            val c = rowInkCount(px, ink, y * w + scanL, scanW, thr)
+            if (c == 0) break
+            if (c > maxInkPerRow) return 0
+            numRows++
+            y--
+        }
+        if (numRows == 0 || numRows > maxNumH) return 0
+        var gap = 0
+        while (y > top && gap < gapNeed && rowBlank(px, ink, y * w + scanL, scanW, thr)) {
+            gap++
+            y--
+        }
+        if (gap < gapNeed || y <= top) return 0
+        return bottom - y
+    }
+
+    // ---------------- 线性光精确面积平均降采样 + 色阶 LUT ----------------
+
+    private const val LIN_SCALE = 4095
+    private val SRGB_TO_LIN = IntArray(256) { v ->
+        val x = v / 255.0
+        val lin = if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
+        Math.round(lin * LIN_SCALE).toInt().coerceIn(0, LIN_SCALE)
+    }
+    private val LIN_TO_SRGB = IntArray(LIN_SCALE + 1) { v ->
+        val x = v.toDouble() / LIN_SCALE
+        val srgb = if (x <= 0.0031308) x * 12.92 else 1.055 * Math.pow(x, 1.0 / 2.4) - 0.055
+        Math.round(srgb * 255.0).toInt().coerceIn(0, 255)
+    }
+
+    /**
+     * 线性光精确面积平均降采样（Exact Area Averaging in Linear Light）。
+     *
+     * 解决「1.0×~2.5× 缩小网点摩尔纹」与「sRGB 空间平均导致网点发黑」两个根本画质问题：
+     *  - 每个目标像素对其覆盖的源图矩形做完整面积加权积分，所有高频网点都被准确平均，彻底消除拍频；
+     *  - 积分在 Gamma=2.4 线性光空间完成，50% 网点不会跌成暗灰块。
+     *
+     * @return 成功返回目标数组；参数不合法或非降采样（dst >= src）返回 null
+     */
+    fun downsampleAreaLinear(
+        src: IntArray,
+        srcW: Int,
+        srcH: Int,
+        dstW: Int,
+        dstH: Int
+    ): IntArray? {
+        if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0 || src.size < srcW * srcH) return null
+        if (dstW >= srcW && dstH >= srcH) return null
+
+        val dst = IntArray(dstW * dstH)
+        val scaleX = srcW.toDouble() / dstW
+        val scaleY = srcH.toDouble() / dstH
+
+        // 预计算每个目标列对应的源列区间及定点数权重（总和 = 1024）
+        val xStarts = IntArray(dstW)
+        val xEnds = IntArray(dstW)
+        val xWeights = Array(dstW) { IntArray(0) }
+        for (dx in 0 until dstW) {
+            val sx0 = dx * scaleX
+            val sx1 = (dx + 1) * scaleX
+            val ix0 = Math.floor(sx0).toInt().coerceIn(0, srcW - 1)
+            val ix1 = Math.ceil(sx1).toInt().coerceIn(ix0 + 1, srcW)
+            xStarts[dx] = ix0
+            xEnds[dx] = ix1
+            val ws = IntArray(ix1 - ix0)
+            var sum = 0
+            for (ix in ix0 until ix1) {
+                val cov = minOf(sx1, (ix + 1).toDouble()) - maxOf(sx0, ix.toDouble())
+                val w = Math.round(cov / scaleX * 1024.0).toInt().coerceAtLeast(0)
+                ws[ix - ix0] = w
+                sum += w
+            }
+            if (sum > 0 && sum != 1024) ws[0] = (ws[0] + (1024 - sum)).coerceAtLeast(0)
+            xWeights[dx] = ws
+        }
+
+        // 8 槽环形源行水平积分缓存：相邻目标行覆盖同一源行 iy 时直接复用，避免重复水平积分
+        val slotY = IntArray(8) { -1 }
+        val slotR = Array(8) { IntArray(dstW) }
+        val slotG = Array(8) { IntArray(dstW) }
+        val slotB = Array(8) { IntArray(dstW) }
+        val accR = LongArray(dstW)
+        val accG = LongArray(dstW)
+        val accB = LongArray(dstW)
+
+        for (dy in 0 until dstH) {
+            val sy0 = dy * scaleY
+            val sy1 = (dy + 1) * scaleY
+            val iy0 = Math.floor(sy0).toInt().coerceIn(0, srcH - 1)
+            val iy1 = Math.ceil(sy1).toInt().coerceIn(iy0 + 1, srcH)
+
+            accR.fill(0L)
+            accG.fill(0L)
+            accB.fill(0L)
+            var yWeightSum = 0L
+
+            for (iy in iy0 until iy1) {
+                val covY = minOf(sy1, (iy + 1).toDouble()) - maxOf(sy0, iy.toDouble())
+                val wy = Math.round(covY / scaleY * 1024.0).toLong().coerceAtLeast(0L)
+                if (wy == 0L) continue
+                yWeightSum += wy
+
+                val slot = iy and 7
+                val rRow = slotR[slot]
+                val gRow = slotG[slot]
+                val bRow = slotB[slot]
+                if (slotY[slot] != iy) {
+                    slotY[slot] = iy
+                    val srcOff = iy * srcW
+                    for (dx in 0 until dstW) {
+                        val ix0 = xStarts[dx]
+                        val ix1 = xEnds[dx]
+                        val ws = xWeights[dx]
+                        var sr = 0
+                        var sg = 0
+                        var sb = 0
+                        for (ix in ix0 until ix1) {
+                            val wx = ws[ix - ix0]
+                            val p = src[srcOff + ix]
+                            sr += SRGB_TO_LIN[(p ushr 16) and 0xFF] * wx
+                            sg += SRGB_TO_LIN[(p ushr 8) and 0xFF] * wx
+                            sb += SRGB_TO_LIN[p and 0xFF] * wx
+                        }
+                        rRow[dx] = sr ushr 10
+                        gRow[dx] = sg ushr 10
+                        bRow[dx] = sb ushr 10
+                    }
+                }
+                for (dx in 0 until dstW) {
+                    accR[dx] += rRow[dx] * wy
+                    accG[dx] += gRow[dx] * wy
+                    accB[dx] += bRow[dx] * wy
+                }
+            }
+            val norm = if (yWeightSum > 0L) yWeightSum else 1024L
+            val dstOff = dy * dstW
+            for (dx in 0 until dstW) {
+                val lr = (accR[dx] / norm).toInt().coerceIn(0, LIN_SCALE)
+                val lg = (accG[dx] / norm).toInt().coerceIn(0, LIN_SCALE)
+                val lb = (accB[dx] / norm).toInt().coerceIn(0, LIN_SCALE)
+                dst[dstOff + dx] = (0xFF shl 24) or
+                    (LIN_TO_SRGB[lr] shl 16) or
+                    (LIN_TO_SRGB[lg] shl 8) or
+                    LIN_TO_SRGB[lb]
+            }
+        }
+        return dst
+    }
+
+    /**
+     * 墨水屏 256 级色阶 + S 曲线查找表：
+     * 相比线性 `ColorMatrix` 会把亮灰网点直接截成纯白，S 曲线平滑地将纸白（>240）推纯、
+     * 暗部（<30）压实，同时保留中间调网点层次。
+     */
+    fun toneLut(level: ContrastLevel): IntArray {
+        if (level == ContrastLevel.OFF) return IntArray(256) { it }
+        val (blackPt, whitePt, gamma) = when (level) {
+            ContrastLevel.LIGHT -> Triple(8f, 248f, 1.05f)
+            ContrastLevel.MEDIUM -> Triple(18f, 240f, 1.12f)
+            ContrastLevel.STRONG -> Triple(28f, 232f, 1.20f)
+            ContrastLevel.OFF -> Triple(0f, 255f, 1.0f)
+        }
+        val span = (whitePt - blackPt).coerceAtLeast(1f)
+        return IntArray(256) { v ->
+            val norm = ((v - blackPt) / span).coerceIn(0f, 1f)
+            // 温和 S 曲线 + gamma 微调：3t^2 - 2t^3 与线性混合，避免中间调过度反差
+            val s = norm * norm * (3f - 2f * norm)
+            val blend = norm * 0.65f + s * 0.35f
+            val curved = Math.pow(blend.toDouble(), gamma.toDouble())
+            Math.round(curved * 255.0).toInt().coerceIn(0, 255)
+        }
+    }
+
+    /** 原地应用 256 级色调 LUT（保留 alpha） */
+    fun applyToneLut(px: IntArray, w: Int, h: Int, lut: IntArray) {
+        if (w <= 0 || h <= 0 || px.size < w * h || lut.size < 256) return
+        val n = w * h
+        for (i in 0 until n) {
+            val p = px[i]
+            val r = lut[(p ushr 16) and 0xFF]
+            val g = lut[(p ushr 8) and 0xFF]
+            val b = lut[p and 0xFF]
+            px[i] = (p and -0x1000000) or (r shl 16) or (g shl 8) or b
+        }
+    }
+
+    // ---------------- 双页跨页识别与自动拆页 ----------------
+
+    /** 横向双页跨页宽高比阈值：常见单页约 0.65~0.75，双页拼接约 1.3~1.5 */
+    private const val SPREAD_MIN_RATIO = 1.15f
+
+    /** 中缝安全重叠（2% 总宽），防止跨页中央文字/气泡边缘被一刀劈开 */
+    private const val SPREAD_OVERLAP = 0.02f
+
+    fun isDoubleSpread(w: Int, h: Int): Boolean =
+        w > 0 && h > 0 && w.toFloat() / h >= SPREAD_MIN_RATIO
+
+    /**
+     * 计算双页图的半页裁剪矩形 `[l, t, r, b]`（右/下开区间）。
+     *
+     * @param secondHalf false = 第一半；true = 第二半
+     * @param rtl true = 日漫右开（先右半后左半）；false = 普通左开（先左半后右半）
+     */
+    fun spreadHalfRect(w: Int, h: Int, secondHalf: Boolean, rtl: Boolean): IntArray {
+        if (w <= 1 || h <= 0) return intArrayOf(0, 0, w.coerceAtLeast(0), h.coerceAtLeast(0))
+        val mid = w / 2
+        val overlap = (w * SPREAD_OVERLAP).toInt().coerceAtLeast(0)
+        val takeRight = if (rtl) !secondHalf else secondHalf
+        return if (takeRight) {
+            intArrayOf((mid - overlap).coerceAtLeast(0), 0, w, h)
+        } else {
+            intArrayOf(0, 0, (mid + overlap).coerceAtMost(w), h)
+        }
+    }
 }

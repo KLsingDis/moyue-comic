@@ -28,6 +28,17 @@ object Prefs {
     private const val K_FIT_MODE = "reader_fit_mode"
     /** 1.3.6 起：锐化档位 off / light / strong，默认 light */
     private const val K_SHARPEN = "render_sharpen"
+    /** 2.0 起：高质量线性光面积平均缩小（默认开） */
+    private const val K_HQ_SCALE = "render_hq_scale"
+    /** 2.0 起：阅读方向（false = 左开 / 普通，true = 右开 / 日漫） */
+    private const val K_RTL_READ = "reader_rtl"
+    /** 2.0 起：音量键翻页（默认开） */
+    private const val K_VOLUME_TURN = "reader_volume_turn"
+    /** M1 起：双页宽图自动拆分（默认开） */
+    private const val K_SPLIT_SPREAD = "reader_split_spread"
+    /** M2 起：书架排序（title / recent）与状态筛选（all / reading / unread / finished） */
+    private const val K_SHELF_SORT = "shelf_sort"
+    private const val K_SHELF_FILTER = "shelf_filter"
     private const val K_PINNED = "shelf_pinned"
     private const val K_HIDDEN = "shelf_hidden"
     /** 被排除的文件夹，条目编码为 `root\nkey`（见 [ScanFilter]） */
@@ -139,14 +150,9 @@ object Prefs {
     }
 
     /**
-     * 阅读器裁边档位（1.3.5 起默认 [PixelMath.CropLevel.OFF]）。
-     *
-     * 1.3.4 的 key 里可能存着 `standard`：真机用它把页面顶部的浅色线稿
-     * （气泡、第一格上沿）整段裁掉了。1.3.5 换新 key 并且**不回读旧值**，
-     * 所有升级用户一律回到「关闭」——整页完整比省掉一点白边重要。
-     *
-     * 旧值仍留在 SharedPreferences 里，但不参与任何判断；用户在新 key 上
-     * 重新选过之后，旧值也不会有机会再被写回。
+     * 阅读器裁边档位（2.0 起默认 [PixelMath.CropLevel.CONSERVATIVE]）。
+     * 引入 Crop 3.0 扫描黑线剥离与近邻采样后，保守档已可安全默认开启；
+     * 若用户显式选过 "off" 则尊重用户选择；认不出的值仍安全回退到 OFF。
      */
     fun cropLevel(c: Context): PixelMath.CropLevel {
         val raw = try {
@@ -154,6 +160,7 @@ object Prefs {
         } catch (e: ClassCastException) {
             null
         }
+        if (raw == null) return PixelMath.CropLevel.CONSERVATIVE
         return PixelMath.CropLevel.from(raw)
     }
 
@@ -162,6 +169,54 @@ object Prefs {
             .putString(K_AUTOCROP, v.code)
             .remove(K_AUTOCROP_LEGACY)
             .apply()
+    }
+
+    fun hqScale(c: Context): Boolean = sp(c).getBoolean(K_HQ_SCALE, true)
+    fun setHqScale(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean(K_HQ_SCALE, v).apply()
+    }
+
+    fun rtlRead(c: Context): Boolean = sp(c).getBoolean(K_RTL_READ, false)
+    fun setRtlRead(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean(K_RTL_READ, v).apply()
+    }
+
+    fun volumeTurn(c: Context): Boolean = sp(c).getBoolean(K_VOLUME_TURN, true)
+    fun setVolumeTurn(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean(K_VOLUME_TURN, v).apply()
+    }
+
+    fun splitSpread(c: Context): Boolean = sp(c).getBoolean(K_SPLIT_SPREAD, true)
+    fun setSplitSpread(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean(K_SPLIT_SPREAD, v).apply()
+    }
+
+    const val SORT_TITLE = "title"
+    const val SORT_RECENT = "recent"
+
+    fun shelfSort(c: Context): String =
+        if (sp(c).getString(K_SHELF_SORT, SORT_TITLE) == SORT_RECENT) SORT_RECENT else SORT_TITLE
+
+    fun setShelfSort(c: Context, v: String) {
+        sp(c).edit().putString(K_SHELF_SORT, if (v == SORT_RECENT) SORT_RECENT else SORT_TITLE).apply()
+    }
+
+    const val FILTER_ALL = "all"
+    const val FILTER_READING = "reading"
+    const val FILTER_UNREAD = "unread"
+    const val FILTER_FINISHED = "finished"
+
+    fun shelfFilter(c: Context): String {
+        return when (sp(c).getString(K_SHELF_FILTER, FILTER_ALL)) {
+            FILTER_READING -> FILTER_READING
+            FILTER_UNREAD -> FILTER_UNREAD
+            FILTER_FINISHED -> FILTER_FINISHED
+            else -> FILTER_ALL
+        }
+    }
+
+    fun setShelfFilter(c: Context, v: String) {
+        sp(c).edit().putString(K_SHELF_FILTER, v).apply()
     }
 
     /**

@@ -41,7 +41,8 @@ data class VirtualSeries(
      */
     val indexed: Boolean = true
 ) {
-    val pageCount: Int get() = entries.size
+    val pageCount: Int
+        get() = if (format == "pdf") (entries.firstOrNull()?.pageCount ?: 0) else entries.size
     val isSaf: Boolean get() = sourceType == SOURCE_SAF
     val isSolidFormat: Boolean get() = format == "cbr" || format == "rar"
 

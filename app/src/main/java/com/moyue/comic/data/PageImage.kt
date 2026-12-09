@@ -19,12 +19,10 @@ object PageImage {
     /**
      * 白边检测用的缩略图宽度。
      *
-     * 1.3.4 是 240：一张 1200 宽的扫描页缩到 240 后，1~2px 的细线会淡到接近纸白，
-     * 再叠加「允许 1% 非白」，细线稿就被判成白边了。1.3.5 提到 360，并配合
-     * [PixelMath.PAPER_LUMA] 的零容忍判白：宁可多花几毫秒，也不能把线稿扫没。
-     * 360×540 的取像素数组约 0.8MB，A7 上多花的时间在解码总耗时里可以忽略。
+     * 1.3.4 是 240，1.3.5 提到 360；2.0 起提到 480 并改用**最近邻步进采样**
+     * （不再用双线性 createScaledBitmap），避免把 1~2px 灰尘平滑成大片墨斑导致去噪失效。
      */
-    private const val SCAN_W = 360
+    private const val SCAN_W = 480
 
     /**
      * 处理结果：位图 + 是否真的裁掉了白边（诊断面板要显示）+ 分页切点。
@@ -40,7 +38,8 @@ object PageImage {
         val cropped: Boolean,
         val sharpenMs: Long = 0L,
         val cuts: IntArray = intArrayOf(0),
-        val cropNote: String = "off"
+        val cropNote: String = "off",
+        val isSpread: Boolean = false
     )
 
     /**
@@ -60,13 +59,38 @@ object PageImage {
         fitWidth: Boolean = false,
         sharpen: PixelMath.SharpenLevel = PixelMath.SharpenLevel.OFF,
         manual: FloatArray? = null,
-        marginPct: Int = 0
+        marginPct: Int = 0,
+        hqScale: Boolean = true,
+        contrast: PixelMath.ContrastLevel = PixelMath.ContrastLevel.OFF,
+        splitSpread: Boolean = false,
+        spreadSecond: Boolean = false,
+        rtl: Boolean = false
     ): Result {
         var bmp = decoded
         if (bmp == null || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
             return Result(null, false)
         }
         if (boxW <= 0 || boxH <= 0) return Result(bmp, false)
+
+        // 双页自动拆页（先裁出对应半页，再走裁白边与线性光缩放到屏宽，6 寸屏看双页不缩成蚂蚁字）
+        var isSpread = false
+        if (splitSpread && manual == null && PixelMath.isDoubleSpread(bmp.width, bmp.height)) {
+            val half = PixelMath.spreadHalfRect(bmp.width, bmp.height, spreadSecond, rtl)
+            val hw = half[2] - half[0]
+            val hh = half[3] - half[1]
+            if (hw > 0 && hh > 0 && hw < bmp.width) {
+                val cut = try {
+                    Bitmap.createBitmap(bmp, half[0], half[1], hw, hh)
+                } catch (e: Throwable) {
+                    null
+                }
+                if (cut != null && cut !== bmp) {
+                    recycleQuietly(bmp)
+                    bmp = cut
+                    isSpread = true
+                }
+            }
+        }
 
         // 锐化判据要拿**裁边前**的宽度比：裁边后剩下的内容可能本来就接近屏幕尺寸，
         // 但整张图确实降过采样，笔画已经在成图时损失了。
@@ -135,19 +159,29 @@ object PageImage {
 
         // 已经等于目标尺寸就没必要再拷一次（翻到同尺寸页时能省一次分配）
         if (fit[0] != bmp.width || fit[1] != bmp.height) {
-            // 大倍率降采样先分步减半：一次 4 倍双线性会让网点拍频糊成灰，
-            // 每次只缩一半则采到全部像素，网点纹理能保住。
-            bmp = halveTo(bmp, fit[0], fit[1])
-
-            if (fit[0] != bmp.width || fit[1] != bmp.height) {
-                val scaled = try {
-                    Bitmap.createScaledBitmap(bmp, fit[0], fit[1], true)
-                } catch (e: Throwable) {
-                    null
-                }
-                if (scaled != null && scaled !== bmp) {
+            val isDownscale = fit[0] < bmp.width || fit[1] < bmp.height
+            var done = false
+            if (hqScale && isDownscale && bmp.width.toLong() * bmp.height <= 16_000_000L) {
+                val linearScaled = scaleDownAreaLinear(bmp, fit[0], fit[1])
+                if (linearScaled != null && linearScaled !== bmp) {
                     recycleQuietly(bmp)
-                    bmp = scaled
+                    bmp = linearScaled
+                    done = true
+                }
+            }
+            if (!done) {
+                // 回退：分步减半 + 双线性收尾（用于放大或超大图的内存安全兜底）
+                bmp = halveTo(bmp, fit[0], fit[1])
+                if (fit[0] != bmp.width || fit[1] != bmp.height) {
+                    val scaled = try {
+                        Bitmap.createScaledBitmap(bmp, fit[0], fit[1], true)
+                    } catch (e: Throwable) {
+                        null
+                    }
+                    if (scaled != null && scaled !== bmp) {
+                        recycleQuietly(bmp)
+                        bmp = scaled
+                    }
                 }
             }
         }
@@ -160,14 +194,20 @@ object PageImage {
             cuts = chunked.second
         }
 
-        // 锐化必须排在最后一步：作用在「已经是显示尺寸」的位上，代价只跟屏幕
-        // 像素数有关，跟原图多大无关
-        val sharpenMs = if (PixelMath.shouldSharpen(srcW, bmp.width, sharpen.amount)) {
-            applySharpen(bmp, sharpen.amount)
+        // 色阶曲线 + 锐化必须排在最后一步：作用在「已经是显示尺寸」的位图上，
+        // 合并为单次 getPixels/setPixels 减少 JNI 拷贝，代价只跟屏幕像素数有关。
+        val needSharpen = PixelMath.shouldSharpen(srcW, bmp.width, sharpen.amount)
+        val needTone = contrast != PixelMath.ContrastLevel.OFF
+        val sharpenMs = if (needSharpen || needTone) {
+            applyPostProcess(
+                bmp,
+                if (needTone) contrast else PixelMath.ContrastLevel.OFF,
+                if (needSharpen) sharpen.amount else 0f
+            )
         } else {
             0L
         }
-        return Result(bmp, cropped, sharpenMs, cuts, cropNote)
+        return Result(bmp, cropped, sharpenMs, cuts, cropNote, isSpread)
     }
 
     /**
@@ -213,13 +253,39 @@ object PageImage {
     }
 
     /**
-     * 就地锐化一张位图。失败（不可变位图、内存不够）就原样返回，绝不抛出去
-     * —— 锐化是加分项，不能因为它让整页打不开。
-     *
-     * 整图取出 IntArray 而不是逐行 getPixels/setPixels：一次 JNI 拷贝比
-     * 2200 次行级调用快得多，代价是 768×1100 约 3.4MB 的瞬时数组。
+     * 线性光精确面积平均缩小。内存不足或构造失败返回 null，由调用方安全回退。
      */
-    private fun applySharpen(bmp: Bitmap, amount: Float): Long {
+    private fun scaleDownAreaLinear(src: Bitmap, dstW: Int, dstH: Int): Bitmap? {
+        val sw = src.width
+        val sh = src.height
+        if (sw <= 0 || sh <= 0 || dstW <= 0 || dstH <= 0) return null
+        val srcPx = try {
+            IntArray(sw * sh)
+        } catch (e: Throwable) {
+            return null
+        }
+        try {
+            src.getPixels(srcPx, 0, sw, 0, 0, sw, sh)
+        } catch (e: Throwable) {
+            return null
+        }
+        val dstPx = PixelMath.downsampleAreaLinear(srcPx, sw, sh, dstW, dstH) ?: return null
+        return try {
+            Bitmap.createBitmap(dstPx, dstW, dstH, Bitmap.Config.ARGB_8888)
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * 就地后处理（S 曲线色阶 LUT + 锐化），合并为单趟 getPixels/setPixels。
+     * 若位图不可变（如某些特殊来源），尝试拷贝一份可变副本；失败则原样返回。
+     */
+    private fun applyPostProcess(
+        bmp: Bitmap,
+        contrast: PixelMath.ContrastLevel,
+        sharpenAmount: Float
+    ): Long {
         val w = bmp.width
         val h = bmp.height
         if (w < 3 || h < 3) return 0L
@@ -234,7 +300,12 @@ object PageImage {
         } catch (e: Throwable) {
             return 0L
         }
-        PixelMath.sharpen(px, w, h, amount)
+        if (contrast != PixelMath.ContrastLevel.OFF) {
+            PixelMath.applyToneLut(px, w, h, PixelMath.toneLut(contrast))
+        }
+        if (sharpenAmount > 0f) {
+            PixelMath.sharpen(px, w, h, sharpenAmount)
+        }
         try {
             bmp.setPixels(px, 0, w, 0, 0, w, h)
         } catch (e: Throwable) {
@@ -281,22 +352,31 @@ object PageImage {
         val tw = max(1, (bmp.width / scale).toInt())
         val th = max(1, (bmp.height / scale).toInt())
 
-        val thumb = try {
-            if (tw == bmp.width && th == bmp.height) bmp
-            else Bitmap.createScaledBitmap(bmp, tw, th, true)
+        val px = try {
+            IntArray(tw * th)
         } catch (e: Throwable) {
             reasonOut?.set(0, PixelMath.CROP_REASON_GUARD)
             return null
         }
 
-        val px = IntArray(tw * th)
+        // 用逐行近邻步进采样替代双线性 createScaledBitmap：
+        //  1. 零整图内存峰值（仅一行缓冲）；
+        //  2. 不把 1~2px 灰尘平滑成大片暗斑，使标准档 8 邻域去噪真正生效。
         val ok = try {
-            thumb.getPixels(px, 0, tw, 0, 0, tw, th)
+            val rowBuf = IntArray(bmp.width)
+            for (ty in 0 until th) {
+                val sy = (ty * scale).toInt().coerceIn(0, bmp.height - 1)
+                bmp.getPixels(rowBuf, 0, bmp.width, 0, sy, bmp.width, 1)
+                val outOff = ty * tw
+                for (tx in 0 until tw) {
+                    val sx = (tx * scale).toInt().coerceIn(0, bmp.width - 1)
+                    px[outOff + tx] = rowBuf[sx]
+                }
+            }
             true
         } catch (e: Throwable) {
             false
         }
-        if (thumb !== bmp) recycleQuietly(thumb)
         if (!ok) {
             reasonOut?.set(0, PixelMath.CROP_REASON_GUARD)
             return null

@@ -43,6 +43,7 @@ object PageSources {
     ): PageSource = when (format) {
         "pdf" -> PdfPageSource(file)
         "cbr", "rar" -> RarPageSource(file, names, password)
+        "7z", "cb7" -> SevenZPageSource(file, names, password)
         else -> ZipPageSource(file, names)
     }
 }
@@ -183,7 +184,7 @@ class PdfPageSource(private val file: File) : PageSource {
                     val w = if (fit[0] > 0) fit[0] else page.width * 2
                     val h = if (fit[1] > 0) fit[1]
                     else (w.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
-                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     bmp
