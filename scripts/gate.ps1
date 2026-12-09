@@ -55,7 +55,7 @@ if (-not $SkipTests) {
     if ($Release) { $tasks += "assembleRelease" }
 
     & .\gradlew.bat --no-daemon --max-workers=1 --console=plain `
-        "-Dorg.gradle.jvmargs=-Xmx512m -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC" `
+        "-Dorg.gradle.jvmargs=-Xmx512m -XX:MaxMetaspaceSize=384m -XX:+UseSerialGC" `
         "-Dkotlin.compiler.execution.strategy=in-process" @tasks
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
