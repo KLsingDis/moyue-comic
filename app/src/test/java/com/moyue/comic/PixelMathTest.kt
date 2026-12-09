@@ -1015,6 +1015,125 @@ class PixelMathTest {
         assertEquals(without!!.toList(), withReason!!.toList())
     }
 
+    // ---------------- Crop 3.0（扫描黑边剥离 + 页码穿透） ----------------
+
+    @Test
+    fun contentRect_stripsScannerEdgeBlackLine() {
+        // 扫描件外圈带 3px 黑边，内侧隔着 20px 白边才是内容框
+        val w = 200; val h = 300
+        val px = pageWithInk(w, h, 25, 30, 175, 270)
+        for (y in 0 until h) {
+            for (x in 0..2) px[y * w + x] = argb(0)
+            for (x in w - 3 until w) px[y * w + x] = argb(0)
+        }
+        for (y in 0..2) for (x in 0 until w) px[y * w + x] = argb(0)
+        for (y in h - 3 until h) for (x in 0 until w) px[y * w + x] = argb(0)
+
+        for (level in arrayOf(PixelMath.CropLevel.CONSERVATIVE, PixelMath.CropLevel.STANDARD)) {
+            val r = PixelMath.contentRect(w, h, px, margin = 0, level = level)!!
+            assertEquals("应剥离左扫描黑边并裁到内容", 25, r[0])
+            assertEquals("应剥离上扫描黑边并裁到内容", 30, r[1])
+            assertEquals("应剥离右扫描黑边并裁到内容", 175, r[2])
+            assertEquals("应剥离下扫描黑边并裁到内容", 270, r[3])
+        }
+    }
+
+    @Test
+    fun contentRect_standardPenetratesIsolatedFooterPageNumber() {
+        // 主版心在 y=20..240，底部 y=280..290 有一个孤立居中的小页码（宽 8px）
+        val w = 200; val h = 300
+        val px = pageWithInk(w, h, 20, 20, 180, 240)
+        for (y in 280 until 290) {
+            for (x in 96 until 104) px[y * w + x] = argb(0)
+        }
+        val cons = PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.CONSERVATIVE)!!
+        val std = PixelMath.contentRect(w, h, px, margin = 0, level = PixelMath.CropLevel.STANDARD)!!
+        assertEquals("保守档应保留页码", 290, cons[3])
+        assertEquals("标准档应穿透页码回到主版心底边", 240, std[3])
+    }
+
+    // ---------------- 线性光面积平均 + 色阶 LUT ----------------
+
+    @Test
+    fun downsampleAreaLinear_preservesScreentoneGrayWithoutDarkening() {
+        // 50% 黑白棋盘格网点（200×200）缩小到 114×114（约 1.75× 非整数倍）：
+        // 若在 sRGB 空间平均，结果接近 127（发黑糊成一团）；
+        // 线性光空间面积平均应保持接近物理 50% 灰阶的 sRGB 亮度 (~186)。
+        val sw = 200; val sh = 200
+        val src = IntArray(sw * sh) { i ->
+            val x = i % sw; val y = i / sw
+            if (((x + y) and 1) == 0) argb(0) else argb(255)
+        }
+        val dw = 114; val dh = 114
+        val dst = PixelMath.downsampleAreaLinear(src, sw, sh, dw, dh)!!
+        assertEquals(dw * dh, dst.size)
+
+        var sumLuma = 0L
+        for (p in dst) sumLuma += PixelMath.luma(p)
+        val avg = sumLuma.toDouble() / dst.size
+        assertTrue("线性光 50% 网点均值应落在 170..205，实际 $avg", avg in 170.0..205.0)
+    }
+
+    @Test
+    fun toneLut_monotonicAndPreservesEndpoints() {
+        for (lvl in PixelMath.ContrastLevel.values()) {
+            val lut = PixelMath.toneLut(lvl)
+            assertEquals(256, lut.size)
+            for (i in 1 until 256) {
+                assertTrue("${lvl.code} LUT 必须单调递增", lut[i] >= lut[i - 1])
+            }
+            assertEquals(0, lut[0])
+            assertEquals(255, lut[255])
+            if (lvl != PixelMath.ContrastLevel.OFF) {
+                assertEquals("浅灰纸底应推纯白", 255, lut[250])
+            }
+        }
+    }
+
+    // ---------------- 双页跨页识别与拆页 ----------------
+
+    @Test
+    fun doubleSpread_detectsWideAndSplitsByDirection() {
+        assertTrue(PixelMath.isDoubleSpread(2400, 1700))
+        assertTrue(!PixelMath.isDoubleSpread(1200, 1800))
+
+        // 右开日漫：第一半取右半，第二半取左半（均带 2% 中缝重叠）
+        val rFirst = PixelMath.spreadHalfRect(1000, 700, secondHalf = false, rtl = true)
+        val rSecond = PixelMath.spreadHalfRect(1000, 700, secondHalf = true, rtl = true)
+        assertEquals(listOf(480, 0, 1000, 700), rFirst.toList())
+        assertEquals(listOf(0, 0, 520, 700), rSecond.toList())
+
+        // 左开：第一半取左半，第二半取右半
+        val lFirst = PixelMath.spreadHalfRect(1000, 700, secondHalf = false, rtl = false)
+        val lSecond = PixelMath.spreadHalfRect(1000, 700, secondHalf = true, rtl = false)
+        assertEquals(lSecond.toList(), rFirst.toList())
+        assertEquals(lFirst.toList(), rSecond.toList())
+
+        // 边界小图不崩且坐标有序
+        val tiny = PixelMath.spreadHalfRect(1, 1, secondHalf = true, rtl = true)
+        assertTrue(tiny[0] < tiny[2] && tiny[1] < tiny[3])
+    }
+
+    @Test
+    fun downsampleAreaLinear_ringCachePreservesToneAcrossOddRatios() {
+        val sw = 37
+        val sh = 53
+        val solid = IntArray(sw * sh) { argb(180) }
+        val d1 = PixelMath.downsampleAreaLinear(solid, sw, sh, 19, 27)!!
+        assertEquals(19 * 27, d1.size)
+        // 纯色区域缩小后灰阶应严格一致（允许 sRGB/linear 往返 ±1）
+        for (px in d1) {
+            val g = px and 0xFF
+            assertTrue("unexpected gray=$g", g in 179..181)
+        }
+        // 连续不同尺寸调用验证环缓冲复用无串扰
+        val black = IntArray(40 * 40) { argb(0) }
+        val d2 = PixelMath.downsampleAreaLinear(black, 40, 40, 13, 13)!!
+        for (px in d2) {
+            assertEquals(0, px and 0xFF)
+        }
+    }
+
     /** 灰度构造一个不透明 ARGB 像素 */
     private fun argb(gray: Int, alpha: Int = 0xFF): Int =
         (alpha shl 24) or (gray shl 16) or (gray shl 8) or gray

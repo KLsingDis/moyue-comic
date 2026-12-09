@@ -280,4 +280,16 @@ class ArchiveSplitTest {
         val a2 = makeZip("书A改.zip", pages("", 4))
         assertNotEquals(ArchiveEngine.packageId(a), ArchiveEngine.packageId(a2))
     }
+
+    @Test
+    fun thresholdHigh_requiresFivePagesPerGroup() {
+        val entries = pages("作品A/", 4) + pages("作品B/", 4)
+        val z = makeZip("高阈值合集.zip", entries)
+        // 默认阈值(3)会拆成两部；high 阈值要求每组 >=5 页，4 页不拆
+        val med = ArchiveEngine.openSeries(z, virtualSeriesOn = true, threshold = "medium")
+        val high = ArchiveEngine.openSeries(z, virtualSeriesOn = true, threshold = "high")
+        assertEquals(2, med.size)
+        assertEquals(1, high.size)
+        assertEquals(8, high[0].pageCount)
+    }
 }

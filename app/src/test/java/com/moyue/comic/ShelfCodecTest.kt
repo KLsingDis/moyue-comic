@@ -29,6 +29,7 @@ class ShelfCodecTest {
         pkg: String = "pkg$id",
         entries: List<ArchiveEntry> = listOf(entry("$id/1.jpg"), entry("$id/2.jpg")),
         mode: SplitMode = SplitMode.P1,
+        format: String = "zip",
         sourceType: String = VirtualSeries.SOURCE_FILE,
         indexed: Boolean = true
     ) = VirtualSeries(
@@ -42,7 +43,7 @@ class ShelfCodecTest {
         workCount = 3,
         entries = entries,
         coverEntryPath = entries.firstOrNull()?.path,
-        format = "zip",
+        format = format,
         sourceType = sourceType,
         indexed = indexed
     )
@@ -132,11 +133,13 @@ class ShelfCodecTest {
             "p",
             entries = listOf(entry("book.pdf", pageCount = 321, order = 0)),
             mode = SplitMode.P3,
+            format = "pdf",
             sourceType = VirtualSeries.SOURCE_SAF,
             indexed = false
         )
         val back = ShelfCodec.decode(ShelfCodec.encode("sig", listOf(pdf)), "sig")
         assertEquals(321, back!![0].entries[0].pageCount)
+        assertEquals(321, back[0].pageCount)
         assertEquals(false, back[0].indexed)
         assertEquals(VirtualSeries.SOURCE_SAF, back[0].sourceType)
     }

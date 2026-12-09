@@ -250,4 +250,21 @@ class RarChainTest {
             h.closeAll()
         }
     }
+
+    @Test
+    fun open_unknownSignature_throwsDamaged() {
+        val fake = File.createTempFile("bad_sig", ".rar")
+        try {
+            fake.writeBytes("NOT_A_RAR_ARCHIVE_AT_ALL".toByteArray())
+            val err = try {
+                RarEngine.open(fake)
+                null
+            } catch (e: ArchiveException) {
+                e
+            }
+            assertEquals(ErrKind.DAMAGED, err?.kind)
+        } finally {
+            fake.delete()
+        }
+    }
 }
