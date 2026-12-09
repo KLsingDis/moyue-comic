@@ -36,7 +36,7 @@ object SeriesRepo {
 
 object ArchiveEngine {
     val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "heic")
-    private val ARCHIVE = setOf("cbz", "zip", "cbr", "rar")
+    private val ARCHIVE = setOf("cbz", "zip", "cbr", "rar", "7z", "cb7")
     private val PDF = setOf("pdf")
 
     /** 视为「包中包」的扩展名：条目名命中即说明这个包里还套着别的可读包 */
@@ -107,10 +107,11 @@ object ArchiveEngine {
         }
     }
 
-    /** 按格式枚举包内图片条目（已自然排序），RAR 与 ZIP 在这里就统一了 */
-    fun listImageNames(f: File, format: String): List<String> {
+    /** 按格式枚举包内图片条目（已自然排序），RAR、7Z 与 ZIP 在这里就统一了 */
+    fun listImageNames(f: File, format: String, password: String? = null): List<String> {
         val names = when (format) {
-            "cbr", "rar" -> RarEngine.imageNames(f)
+            "cbr", "rar" -> RarEngine.imageNames(f, password)
+            "7z", "cb7" -> SevenZPageSource.readImageNames(f, password)
             "pdf" -> emptyList()
             else -> zipImageNames(f)
         }
@@ -145,6 +146,7 @@ object ArchiveEngine {
     fun hasInnerArchives(f: File, format: String = ext(f)): Boolean = try {
         when (format) {
             "cbr", "rar" -> RarEngine.allNames(f).any { extName(it) in INNER_ARCHIVE }
+            "7z", "cb7" -> SevenZPageSource.innerArchives(f, null, INNER_ARCHIVE).isNotEmpty()
             "pdf" -> false
             else -> ZipFile(f).use { zf ->
                 val en = zf.entries()
@@ -196,6 +198,7 @@ object ArchiveEngine {
             } catch (e: Exception) {
                 emptyList()
             }
+            "7z", "cb7" -> SevenZPageSource.innerArchives(f, password, INNER_ARCHIVE)
             "pdf" -> emptyList()
             else -> try {
                 ZipFile(f).use { zf ->
@@ -248,6 +251,7 @@ object ArchiveEngine {
                     }
                     true
                 }
+                "7z", "cb7" -> SevenZPageSource.extractEntry(src, entryPath, tmp, password)
                 else -> {
                     val zf = try {
                         ZipFile(src)
@@ -318,7 +322,7 @@ object ArchiveEngine {
         }
 
         // RAR 分卷由 RarEngine 逐卷打开并合并条目（拼接方案已废弃，实测会丢后续卷的页）
-        val names = listImageNames(f, fmt)
+        val names = listImageNames(f, fmt, PasswordStore.get(pkgId))
         if (names.isEmpty()) throw ArchiveException(ErrKind.DAMAGED, "no images")
 
         return split(f, pkgId, names, virtualSeriesOn, threshold, fmt, sourceType, sourceKey)
@@ -339,7 +343,11 @@ object ArchiveEngine {
             return listOf(buildSeries(f, pkgId, names, "", SplitMode.P3, "disabled", 1, fmt, sourceType, sourceKey))
         }
 
-        val minGroup = if (threshold == "low") 2 else 3
+        val minGroup = when (threshold) {
+            "low" -> 2
+            "high" -> 5
+            else -> 3
+        }
 
         // P1：顶层子目录法
         val dirGroups = LinkedHashMap<String, MutableList<String>>()
@@ -431,7 +439,11 @@ object ArchiveEngine {
             workCount = workCount,
             entries = entries,
             coverEntryPath = entries.firstOrNull()?.path,
-            format = if (fmt == "cbr" || fmt == "rar") "cbr" else "zip",
+            format = when (fmt) {
+                "cbr", "rar" -> "cbr"
+                "7z", "cb7" -> "7z"
+                else -> "zip"
+            },
             sourceType = sourceType
         )
     }

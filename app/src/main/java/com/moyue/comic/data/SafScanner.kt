@@ -107,23 +107,37 @@ object SafScanner {
         maxDepth: Int = 6,
         excluded: Set<String> = emptySet()
     ): List<SafNode> {
+        val root = treeRoot(ctx, treeUri) ?: return emptyList()
         val out = ArrayList<SafNode>()
-        walk(ctx, treeUri, "", 0, maxDepth, out, excluded)
+        walk(root, "", 0, maxDepth, out, excluded)
         return out
     }
 
     private fun walk(
-        ctx: Context, treeUri: String, relPath: String,
+        dir: DocumentFile, relPath: String,
         depth: Int, maxDepth: Int, out: MutableList<SafNode>,
         excluded: Set<String>
     ) {
         if (depth > maxDepth) return
-        for (n in listChildren(ctx, treeUri, relPath)) {
-            if (n.isDir) {
-                if (n.uri.toString() in excluded) continue
-                walk(ctx, treeUri, n.relPath, depth + 1, maxDepth, out, excluded)
-            } else if (isReadableName(n.name)) {
-                out.add(n)
+        val children = try { dir.listFiles() } catch (e: Exception) { emptyArray() }
+        for (c in children) {
+            val name = c.name ?: continue
+            if (name.startsWith(".")) continue
+            val childRel = if (relPath.isBlank()) name else "$relPath/$name"
+            if (c.isDirectory) {
+                if (c.uri.toString() in excluded) continue
+                walk(c, childRel, depth + 1, maxDepth, out, excluded)
+            } else if (isReadableName(name)) {
+                out.add(
+                    SafNode(
+                        name = name,
+                        isDir = false,
+                        uri = c.uri,
+                        size = c.length(),
+                        lastModified = c.lastModified(),
+                        relPath = childRel
+                    )
+                )
             }
         }
     }
@@ -131,7 +145,7 @@ object SafScanner {
     fun isReadableName(name: String): Boolean {
         if (RarVolumes.isVolumePartName(name)) return false
         val e = name.substringAfterLast('.', "").lowercase()
-        return e in setOf("cbz", "zip", "cbr", "rar", "pdf")
+        return e in setOf("cbz", "zip", "cbr", "rar", "7z", "cb7", "pdf")
     }
 
     // ---------------- 物化（导入缓存） ----------------
