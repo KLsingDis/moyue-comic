@@ -77,7 +77,7 @@ object CoverLoader {
                 val file = SourceResolver.resolve(app, series.packagePath, series.sourceType)
                 if (file != null) {
                     val names = series.entries.map { it.path }
-                    val src = PageSources.open(file, series.format, names)
+                    val src = PageSources.open(file, series.format, names, PasswordStore.get(series.packageId))
                     try {
                         val raw = src.decode(0, w, (w * 3) / 2)
                         if (raw != null) {

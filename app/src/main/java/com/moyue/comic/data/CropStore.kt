@@ -86,6 +86,7 @@ object CropStore {
      *
      * @param page 1-based 页码
      */
+    @Synchronized
     fun resolve(
         c: Context,
         pkg: String,
@@ -108,6 +109,7 @@ object CropStore {
     }
 
     /** 本书是否已有单页手动框（本书对话框据此显示「恢复本页自动」） */
+    @Synchronized
     fun hasPageRect(c: Context, pkg: String, seriesId: String, page: Int): Boolean {
         val e = entry(c, pkg, seriesId) ?: return false
         return readRect(e.optJSONObject(SCOPE_PAGE)?.optJSONArray(page.toString())) != null
@@ -118,12 +120,14 @@ object CropStore {
      * 对话框展示用：必须与 [resolve] 的结果区分开 ——「跟随全局」和「关」
      * 解析后可能都是 OFF，但 UI 上是两个不同的 chip。
      */
+    @Synchronized
     fun bookLevelCode(c: Context, pkg: String, seriesId: String): String? {
         val e = entry(c, pkg, seriesId) ?: return null
         return if (e.has("lvl")) e.optString("lvl") else null
     }
 
     /** 本书留白百分比；缺省 0（对话框展示用） */
+    @Synchronized
     fun bookMarginPct(c: Context, pkg: String, seriesId: String): Int =
         entry(c, pkg, seriesId)?.optInt("mar", 0) ?: 0
 
@@ -131,6 +135,7 @@ object CropStore {
      * 存本书档位 / 留白。[lvlCode] null = 跟随全局（删字段）；
      * 留白 0 也删字段，保持「缺省即跟随」的 schema 语义。
      */
+    @Synchronized
     fun setBook(c: Context, pkg: String, seriesId: String, lvlCode: String?, marginPct: Int) {
         val k = key(pkg, seriesId)
         val e = entry(c, pkg, seriesId) ?: JSONObject()
@@ -146,6 +151,7 @@ object CropStore {
      * @param scope [SCOPE_PAGE] / [SCOPE_ALL] / [SCOPE_ODD] / [SCOPE_EVEN]
      * @param page 1-based；仅 [SCOPE_PAGE] 用到
      */
+    @Synchronized
     fun setRect(
         c: Context,
         pkg: String,
@@ -182,15 +188,18 @@ object CropStore {
     }
 
     /** 删单页框（「恢复本页自动」） */
+    @Synchronized
     fun clearPage(c: Context, pkg: String, seriesId: String, page: Int) =
         setRect(c, pkg, seriesId, SCOPE_PAGE, page, null)
 
     /** 删整条（「清除本书裁边」）：档位 / 留白 / 全部手动框一起回退全局 */
+    @Synchronized
     fun clear(c: Context, pkg: String, seriesId: String) {
         if (data(c).remove(key(pkg, seriesId)) != null) persist(c)
     }
 
     /** 磁盘上的包被删除后，清掉该包所有作品的裁边配置 */
+    @Synchronized
     fun clearPackage(c: Context, pkg: String) {
         val obj = data(c)
         val dead = obj.keys().asSequence().filter { it.startsWith("$pkg:") }.toList()

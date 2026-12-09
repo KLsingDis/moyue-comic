@@ -77,8 +77,12 @@ object RarEngine {
         val parts = RarVolumes.volumesOf(file)
         val first = parts.first()
 
+        val sig = signatureOf(first)
+        if (sig == SIG_UNKNOWN) {
+            throw ArchiveException(ErrKind.DAMAGED, "未知或已损坏的 RAR 文件头")
+        }
         // RAR5：签名先判，别让 junrar 的 null message 变成一个"损坏"的误导
-        if (signatureOf(first) == SIG_RAR5) {
+        if (sig == SIG_RAR5) {
             throw ArchiveException(ErrKind.UNSUPPORTED, "暂不支持 RAR5 格式，可先转成 CBZ")
         }
         // 用户点的是 .r00 / .001.rar 这类后续卷

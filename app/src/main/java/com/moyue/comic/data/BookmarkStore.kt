@@ -33,15 +33,16 @@ object BookmarkStore {
     }
 
     @Synchronized
-    private fun persist(c: Context) {
-        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+    private fun persist(c: Context, sync: Boolean = false) {
+        val sp = c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_JSON, data(c).toString())
-            .apply()
+        if (sync) sp.commit() else sp.apply()
     }
 
     private fun key(pkg: String, seriesId: String) = "$pkg:$seriesId"
 
     /** 已收藏页码，升序；没有就是空表 */
+    @Synchronized
     fun list(c: Context, pkg: String, seriesId: String): List<Int> {
         val arr = data(c).optJSONArray(key(pkg, seriesId)) ?: return emptyList()
         val out = ArrayList<Int>(arr.length())
@@ -53,10 +54,12 @@ object BookmarkStore {
         return out
     }
 
+    @Synchronized
     fun contains(c: Context, pkg: String, seriesId: String, page: Int): Boolean =
         list(c, pkg, seriesId).contains(page)
 
     /** 切换收藏状态，返回切换后「是否已收藏」 */
+    @Synchronized
     fun toggle(c: Context, pkg: String, seriesId: String, page: Int): Boolean {
         if (page <= 0) return false
         val cur = list(c, pkg, seriesId).toMutableList()
@@ -76,16 +79,18 @@ object BookmarkStore {
         return nowBookmarked
     }
 
+    @Synchronized
     fun clear(c: Context, pkg: String, seriesId: String) {
         if (data(c).remove(key(pkg, seriesId)) != null) persist(c)
     }
 
     /** 磁盘上的包被删除后，清掉该包所有作品的书签 */
+    @Synchronized
     fun clearPackage(c: Context, pkg: String) {
         val obj = data(c)
         val dead = obj.keys().asSequence().filter { it.startsWith("$pkg:") }.toList()
         if (dead.isEmpty()) return
         dead.forEach { obj.remove(it) }
-        persist(c)
+        persist(c, sync = true)
     }
 }

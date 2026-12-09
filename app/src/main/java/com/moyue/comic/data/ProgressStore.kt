@@ -47,6 +47,7 @@ object ProgressStore {
     private fun workKey(pkg: String, seriesId: String) = "w:$pkg:$seriesId"
     private fun entryKey(pkg: String, entryPath: String) = "e:$pkg:$entryPath"
 
+    @Synchronized
     fun getWork(c: Context, pkg: String, seriesId: String): WorkProgress? {
         val o = data(c).optJSONObject(workKey(pkg, seriesId)) ?: return null
         return WorkProgress(
@@ -57,6 +58,7 @@ object ProgressStore {
         )
     }
 
+    @Synchronized
     fun setWork(
         c: Context,
         pkg: String,
@@ -76,6 +78,7 @@ object ProgressStore {
         persist(c, sync)
     }
 
+    @Synchronized
     fun markEntryRead(c: Context, pkg: String, entryPath: String, sync: Boolean = false) {
         val o = JSONObject()
         o.put("p", 1)
@@ -85,10 +88,12 @@ object ProgressStore {
         persist(c, sync)
     }
 
+    @Synchronized
     fun isEntryRead(c: Context, pkg: String, entryPath: String): Boolean =
         data(c).has(entryKey(pkg, entryPath))
 
     /** 清掉作品进度（书架「重置进度」/「标记未读」用），不动包内条目已读标记 */
+    @Synchronized
     fun clearWork(c: Context, pkg: String, seriesId: String, sync: Boolean = false) {
         if (data(c).remove(workKey(pkg, seriesId)) != null) persist(c, sync)
     }
@@ -99,6 +104,7 @@ object ProgressStore {
      * packageId 是 16 位十六进制，不含冒号，所以 `w:<pkg>:` / `e:<pkg>:` 前缀不会误伤别的包。
      * 走 `commit()`：文件已经删了，进度留下就是脏数据。
      */
+    @Synchronized
     fun clearPackage(c: Context, pkg: String, sync: Boolean = true) {
         val obj = data(c)
         val dead = ArrayList<String>()

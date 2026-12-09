@@ -124,11 +124,23 @@ object ArchiveRouter {
         return if (p != null && p.hasProgress) (p.pageIndex - 1).coerceAtLeast(0) else 0
     }
 
-    fun errorIntent(ctx: Context, kind: String, packagePath: String, sourceType: String): Intent =
-        Intent(ctx, ErrorActivity::class.java)
+    fun errorIntent(
+        ctx: Context,
+        kind: String,
+        packagePath: String,
+        sourceType: String,
+        packageId: String = ""
+    ): Intent {
+        val pid = packageId.ifEmpty {
+            if (sourceType == VirtualSeries.SOURCE_SAF) ArchiveEngine.safPackageId(packagePath)
+            else ArchiveEngine.packageId(File(packagePath), sourceType, packagePath)
+        }
+        return Intent(ctx, ErrorActivity::class.java)
             .putExtra("kind", kind)
             .putExtra("packagePath", packagePath)
             .putExtra("sourceType", sourceType)
+            .putExtra("packageId", pid)
+    }
 
     /** 内层包密码：与外层包同密码时直接沿用（常见于整套打包时统一加密） */
     fun passwordFor(ctx: Context, packageId: String): String? = PasswordStore.get(packageId)
