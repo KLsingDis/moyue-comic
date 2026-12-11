@@ -14,7 +14,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.moyue.comic.data.UiScale
 import kotlin.math.min
@@ -58,7 +60,8 @@ fun Context.mkText(
 ): TextView {
     val t = TextView(this)
     t.text = s
-    t.textSize = sp(size)
+    // 字号下限 11sp：再小的字在 212PPI 墨水屏上笔画会糊成一团，宁可多占一行。
+    t.textSize = sp(maxOf(size, 11f))
     t.setTextColor(color)
     if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
     t.includeFontPadding = false
@@ -234,6 +237,8 @@ fun Context.mkBackChip(
 ): TextView {
     val b = mkText(label ?: getString(com.moyue.comic.R.string.back_arrow), 12f, false, INK)
     b.setPadding(dp(10), dp(10), dp(10), dp(10))
+    b.minHeight = dp(40)
+    b.gravity = Gravity.CENTER
     b.setBackgroundColor(CHIP)
     b.setOnClickListener { onClick() }
     return b
@@ -264,4 +269,43 @@ fun Context.mkHeader(
     }
     ll.addView(mkText(title, 19f, true, INK), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     return ll
+}
+
+/**
+ * 对话框正文的可滚动宿主（全站唯一入口）。
+ *
+ * 为什么不是直接 `AlertDialog.setView(content)`：它把正文区当作固定高度，
+ * 内容比窗口高时下半截**没有滚动通道**，150% + 日文下「手动框本页 / 恢复本页自动」
+ * 两行会直接落到屏幕外，用户以为功能不存在。这里统一包一层 ScrollView，
+ * 并把高度封顶在屏幕的 62%（留出标题与底部按钮），内容再高也能滚到最后一行。
+ *
+ * 四处使用点：本书裁边、跳页、错误页密码框、设置页根目录。
+ */
+fun Context.mkDialogScrollHost(content: View): View {
+    val maxH = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(dp(160))
+    val sv = object : ScrollView(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val cap = View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, cap)
+        }
+    }
+    sv.isFillViewport = false
+    sv.addView(content, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ))
+    return sv
+}
+
+/**
+ * 对话框底部动作按钮的统一外观：黑底白字、最小 44dp、横向留白、文字可换行。
+ * 全站对话框不再用 AlertDialog 的系统按钮（蓝字 / 小字号 / 三按钮挤一行）。
+ */
+fun Context.mkDialogActionChip(label: CharSequence, onClick: () -> Unit): TextView {
+    val t = mkText(label, 14f, true, PAPER)
+    t.gravity = Gravity.CENTER
+    t.setPadding(dp(10), dp(10), dp(10), dp(10))
+    t.minHeight = dp(44)
+    t.setBackgroundColor(INK)
+    t.setOnClickListener { onClick() }
+    return t
 }

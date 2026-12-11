@@ -313,4 +313,6 @@
     <string name="shelf_filter_unread">未読</string>
     <string name="shelf_filter_finished">読了</string>
     <string name="shelf_filter_empty">一致するコミックがありません</string>
+    <string name="reader_seg_next">▼ 次の段</string>
+    <string name="reader_seg_prev">▲ 前の段</string>
 </resources>

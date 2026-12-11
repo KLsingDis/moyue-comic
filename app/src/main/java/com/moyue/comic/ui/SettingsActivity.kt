@@ -14,7 +14,6 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
@@ -100,6 +99,7 @@ class SettingsActivity : AppCompatActivity() {
                 val c = mkText(label, 12f, on, if (on) PAPER else INK)
                 c.gravity = Gravity.CENTER
                 c.setPadding(dp(4), dp(10), dp(4), dp(10))
+                c.minHeight = dp(40)
                 c.setBackgroundColor(if (on) INK else CHIP)
                 c.setOnClickListener {
                     if (tag != activeLang) {
@@ -108,7 +108,7 @@ class SettingsActivity : AppCompatActivity() {
                         AppCompatDelegate.setApplicationLocales(locales)
                     }
                 }
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 lp.setMargins(dp(3), 0, dp(3), dp(6))
                 lrow.addView(c, lp)
             }
@@ -143,13 +143,14 @@ class SettingsActivity : AppCompatActivity() {
             val c = mkText(label, 13f, key == cur, if (key == cur) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(10), 0, dp(10))
+            c.minHeight = dp(40)
             c.setBackgroundColor(if (key == cur) INK else CHIP)
             c.setOnClickListener {
                 Prefs.setThreshold(this, key)
                 Analytics.log(this, "setting_toggle", "mode" to "threshold", "reason" to key)
                 render()
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(3), 0, dp(3), 0)
             chips.addView(c, lp)
         }
@@ -236,30 +237,34 @@ class SettingsActivity : AppCompatActivity() {
                 val bAll = mkButton(
                     getString(com.moyue.comic.R.string.settings_excluded_restore_all), false
                 ) {
-                    AlertDialog.Builder(this)
-                        .setMessage(
+                    showMoyueDialog(
+                        title = getString(com.moyue.comic.R.string.settings_excluded_restore_all),
+                        body = mkText(
                             getString(
                                 com.moyue.comic.R.string.settings_excluded_restore_all_confirm,
                                 activeKeys.size
-                            )
-                        )
-                        .setPositiveButton(
-                            com.moyue.comic.R.string.settings_excluded_restore_all
-                        ) { _, _ ->
-                            // 只清当前根：其他书库的条目不该被这一下带走
-                            for (e in activeKeys) Prefs.removeExcludedDir(this, curRoot, e)
-                            Toast.makeText(
-                                this,
-                                com.moyue.comic.R.string.settings_excluded_done,
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            render()
-                        }
-                        .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-                        .show()
+                            ),
+                            14f, false, INK
+                        ),
+                        actions = listOf(
+                            getString(
+                                com.moyue.comic.R.string.settings_excluded_restore_all
+                            ) to {
+                                // 只清当前根：其他书库的条目不该被这一下带走
+                                for (e in activeKeys) Prefs.removeExcludedDir(this, curRoot, e)
+                                Toast.makeText(
+                                    this,
+                                    com.moyue.comic.R.string.settings_excluded_done,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                render()
+                            }
+                        ),
+                        cancel = getString(com.moyue.comic.R.string.cancel)
+                    )
                 }
                 content.addView(bAll, LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
                 ))
             }
         }
@@ -288,13 +293,14 @@ class SettingsActivity : AppCompatActivity() {
             val c = mkText(EinkRefresh.modeLabel(this, key), 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(10), 0, dp(10))
+            c.minHeight = dp(40)
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 Prefs.setRefreshMode(this, key)
                 Analytics.log(this, "setting_toggle", "mode" to "refresh", "reason" to key)
                 render()
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(3), 0, dp(3), 0)
             rchips.addView(c, lp)
         }
@@ -335,6 +341,7 @@ class SettingsActivity : AppCompatActivity() {
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(10), 0, dp(10))
+            c.minHeight = dp(40)
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (pct == curPct) return@setOnClickListener
@@ -346,7 +353,7 @@ class SettingsActivity : AppCompatActivity() {
                 ScaleGate.markCurrent(this)
                 recreate()
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(3), 0, dp(3), 0)
             schips.addView(c, lp)
         }
@@ -373,6 +380,7 @@ class SettingsActivity : AppCompatActivity() {
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(10), 0, dp(10))
+            c.minHeight = dp(40)
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (lvl == curContrast) return@setOnClickListener
@@ -380,7 +388,7 @@ class SettingsActivity : AppCompatActivity() {
                 Analytics.log(this, "setting_toggle", "mode" to "contrast", "reason" to lvl.code)
                 render()
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(3), 0, dp(3), 0)
             cchips.addView(c, lp)
         }
@@ -406,6 +414,7 @@ class SettingsActivity : AppCompatActivity() {
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(10), 0, dp(10))
+            c.minHeight = dp(40)
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (mode == curFit) return@setOnClickListener
@@ -413,7 +422,7 @@ class SettingsActivity : AppCompatActivity() {
                 Analytics.log(this, "setting_toggle", "mode" to "fit", "reason" to mode)
                 render()
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(3), 0, dp(3), 0)
             fchips.addView(c, lp)
         }
@@ -440,6 +449,7 @@ class SettingsActivity : AppCompatActivity() {
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(10), 0, dp(10))
+            c.minHeight = dp(40)
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (lvl == curCrop) return@setOnClickListener
@@ -447,7 +457,7 @@ class SettingsActivity : AppCompatActivity() {
                 Analytics.log(this, "setting_toggle", "mode" to "autocrop", "reason" to lvl.code)
                 render()
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(3), 0, dp(3), 0)
             kchips.addView(c, lp)
         }
@@ -479,6 +489,7 @@ class SettingsActivity : AppCompatActivity() {
             val c = mkText(label, 12f, on, if (on) PAPER else INK)
             c.gravity = Gravity.CENTER
             c.setPadding(0, dp(10), 0, dp(10))
+            c.minHeight = dp(40)
             c.setBackgroundColor(if (on) INK else CHIP)
             c.setOnClickListener {
                 if (lvl == curSharpen) return@setOnClickListener
@@ -486,7 +497,7 @@ class SettingsActivity : AppCompatActivity() {
                 Analytics.log(this, "setting_toggle", "mode" to "sharpen", "reason" to lvl.code)
                 render()
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(3), 0, dp(3), 0)
             schips2.addView(c, lp)
         }
@@ -707,6 +718,7 @@ class SettingsActivity : AppCompatActivity() {
 
         val sw = Switch(this)
         sw.isChecked = checked
+        sw.minHeight = dp(40)
         sw.setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
 
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -751,19 +763,22 @@ class SettingsActivity : AppCompatActivity() {
         input.setText(if (Prefs.isSafLibrary(this)) "" else Prefs.libraryRoot(this))
         input.hint = "/storage/emulated/0/Comics"
         input.inputType = InputType.TYPE_CLASS_TEXT
-        input.setPadding(dp(12), dp(10), dp(12), dp(10))
-        AlertDialog.Builder(this)
-            .setTitle(com.moyue.comic.R.string.settings_library_dir)
-            .setView(input)
-            .setPositiveButton(com.moyue.comic.R.string.save) { _, _ ->
-                val v = input.text.toString().trim()
-                if (v.isNotEmpty()) {
-                    Prefs.setLibraryRoot(this, v)
-                    render()
+        input.setPadding(dp(12), dp(12), dp(12), dp(12))
+        input.minHeight = dp(44)
+        showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.settings_library_dir),
+            body = mkDialogScrollHost(input),
+            actions = listOf(
+                getString(com.moyue.comic.R.string.save) to {
+                    val v = input.text.toString().trim()
+                    if (v.isNotEmpty()) {
+                        Prefs.setLibraryRoot(this, v)
+                        render()
+                    }
                 }
-            }
-            .setNegativeButton(getString(com.moyue.comic.R.string.cancel), null)
-            .show()
+            ),
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
     }
 
     /** 设置页「已排除的文件夹」单条：名称 + 路径不存在提示 + 恢复 chip */
@@ -783,7 +798,9 @@ class SettingsActivity : AppCompatActivity() {
         tv.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val chip = mkText(getString(com.moyue.comic.R.string.settings_excluded_restore), 11f, false, INK)
-        chip.setPadding(dp(10), dp(6), dp(10), dp(6))
+        chip.setPadding(dp(10), dp(10), dp(10), dp(10))
+        chip.minHeight = dp(40)
+        chip.gravity = Gravity.CENTER
         chip.setBackgroundColor(CHIP)
         chip.setOnClickListener {
             Prefs.removeExcludedDir(this, root, key)

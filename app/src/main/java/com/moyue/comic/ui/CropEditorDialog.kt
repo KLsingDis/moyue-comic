@@ -128,11 +128,18 @@ class CropEditorDialog(
         column.addView(stage, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+        // 预览最小高度：150% + 日文下控件区会把 stage 挤成 0，预览一糊就没法拖框
+        stage.minimumHeight = act.dp(180)
+
+        // 控件区可整体滚动：保证「自动 / 整页 / 取消 / 应用」在矮屏与 150% 档
+        // 都够得到，而不是被推到屏幕外（旧版最后一行 y≈1008/1024）。
+        val controls = LinearLayout(act)
+        controls.orientation = LinearLayout.VERTICAL
 
         readout = act.mkText("", 13f, false, INK)
         readout.gravity = Gravity.CENTER
         readout.setPadding(act.dp(12), act.dp(8), act.dp(12), act.dp(8))
-        column.addView(readout, LinearLayout.LayoutParams(
+        controls.addView(readout, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
@@ -154,15 +161,15 @@ class CropEditorDialog(
                 selEdge = i
                 styleChips(edges, selEdge)
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(act.dp(3), 0, act.dp(3), 0)
             edgeRow.addView(c, lp)
             edges.add(c)
         }
         edgeChips = edges
-        column.addView(edgeRow)
+        controls.addView(edgeRow)
 
-        column.addView(act.mkSpace(4))
+        controls.addView(act.mkSpace(4))
 
         // 步进：−5% / −1% / +1% / +5%（“+”= 多裁一点，读数同步变大）
         val stepRow = LinearLayout(act)
@@ -172,16 +179,17 @@ class CropEditorDialog(
         for (s in steps) {
             val t = act.mkText(if (s > 0) "+$s%" else "$s%", 13f, false, INK)
             t.gravity = Gravity.CENTER
-            t.setPadding(0, act.dp(10), 0, act.dp(10))
+            t.setPadding(act.dp(6), act.dp(12), act.dp(6), act.dp(12))
+            t.minHeight = act.dp(40)
             t.setBackgroundColor(CHIP)
             t.setOnClickListener { step(s / 100f) }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(act.dp(3), 0, act.dp(3), 0)
             stepRow.addView(t, lp)
         }
-        column.addView(stepRow)
+        controls.addView(stepRow)
 
-        column.addView(act.mkSpace(4))
+        controls.addView(act.mkSpace(4))
 
         // 作用域：仅本页 / 全书 / 奇数页 / 偶数页（页码 1-based）
         val scopeOptions = listOf(
@@ -208,15 +216,15 @@ class CropEditorDialog(
                 scope = scopeOptions[i]
                 styleChips(scopes, scopeOptions.indexOf(scope))
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(act.dp(3), 0, act.dp(3), 0)
             scopeRow.addView(c, lp)
             scopes.add(c)
         }
         scopeChips = scopes
-        column.addView(scopeRow)
+        controls.addView(scopeRow)
 
-        column.addView(act.mkSpace(8))
+        controls.addView(act.mkSpace(8))
 
         // 底部动作：自动检测 / 整页 / 取消 / 应用
         val actionRow = LinearLayout(act)
@@ -231,14 +239,33 @@ class CropEditorDialog(
         for ((label, filled, action) in actions) {
             val t = act.mkText(label, 14f, true, if (filled) PAPER else INK)
             t.gravity = Gravity.CENTER
-            t.setPadding(0, act.dp(12), 0, act.dp(12))
+            t.setPadding(act.dp(6), act.dp(12), act.dp(6), act.dp(12))
+            t.minHeight = act.dp(44)
             t.setBackgroundColor(if (filled) INK else CHIP)
             t.setOnClickListener { action() }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(act.dp(3), 0, act.dp(3), 0)
             actionRow.addView(t, lp)
         }
-        column.addView(actionRow)
+        controls.addView(actionRow)
+
+        val controlsMaxH = (act.resources.displayMetrics.heightPixels * 0.46f).toInt()
+            .coerceAtLeast(act.dp(160))
+        val controlsScroll = object : android.widget.ScrollView(act) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val cap = View.MeasureSpec.makeMeasureSpec(
+                    controlsMaxH, View.MeasureSpec.AT_MOST
+                )
+                super.onMeasure(widthMeasureSpec, cap)
+            }
+        }
+        controlsScroll.isFillViewport = false
+        controlsScroll.addView(controls, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        column.addView(controlsScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
 
         setContentView(column)
         // 铺到状态栏/导航栏底下，纸色连成整屏；再用 insets 把可点内容让回安全区。
@@ -473,7 +500,8 @@ class CropEditorDialog(
     private fun chip(label: String, on: Boolean): TextView {
         val t = act.mkText(label, 13f, on, if (on) PAPER else INK)
         t.gravity = Gravity.CENTER
-        t.setPadding(0, act.dp(10), 0, act.dp(10))
+        t.setPadding(act.dp(4), act.dp(10), act.dp(4), act.dp(10))
+        t.minHeight = act.dp(40)
         t.setBackgroundColor(if (on) INK else CHIP)
         return t
     }

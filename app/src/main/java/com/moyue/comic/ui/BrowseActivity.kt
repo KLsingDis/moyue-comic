@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -188,17 +187,19 @@ class BrowseActivity : AppCompatActivity() {
         val effective = Prefs.excludedKeysFor(this, root)
 
         if (key in effective) {
-            AlertDialog.Builder(this)
-                .setTitle(com.moyue.comic.R.string.browse_restore_folder)
-                .setPositiveButton(com.moyue.comic.R.string.browse_restore_folder) { _, _ ->
-                    Prefs.removeExcludedDir(this, root, key)
-                    Toast.makeText(
-                        this, com.moyue.comic.R.string.browse_restore_done, Toast.LENGTH_SHORT
-                    ).show()
-                    render()
-                }
-                .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-                .show()
+            showMoyueDialog(
+                title = getString(com.moyue.comic.R.string.browse_restore_folder),
+                actions = listOf(
+                    getString(com.moyue.comic.R.string.browse_restore_folder) to {
+                        Prefs.removeExcludedDir(this, root, key)
+                        Toast.makeText(
+                            this, com.moyue.comic.R.string.browse_restore_done, Toast.LENGTH_SHORT
+                        ).show()
+                        render()
+                    }
+                ),
+                cancel = getString(com.moyue.comic.R.string.cancel)
+            )
             return
         }
 
@@ -210,20 +211,23 @@ class BrowseActivity : AppCompatActivity() {
             return
         }
 
-        AlertDialog.Builder(this)
-            .setTitle(com.moyue.comic.R.string.browse_exclude_folder)
-            .setMessage(
-                getString(com.moyue.comic.R.string.browse_exclude_folder_msg, row.name)
-            )
-            .setPositiveButton(com.moyue.comic.R.string.browse_exclude_folder) { _, _ ->
-                Prefs.addExcludedDir(this, root, key)
-                Toast.makeText(
-                    this, com.moyue.comic.R.string.browse_exclude_done, Toast.LENGTH_SHORT
-                ).show()
-                render()
-            }
-            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-            .show()
+        showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.browse_exclude_folder),
+            body = mkText(
+                getString(com.moyue.comic.R.string.browse_exclude_folder_msg, row.name),
+                14f, false, INK
+            ),
+            actions = listOf(
+                getString(com.moyue.comic.R.string.browse_exclude_folder) to {
+                    Prefs.addExcludedDir(this, root, key)
+                    Toast.makeText(
+                        this, com.moyue.comic.R.string.browse_exclude_done, Toast.LENGTH_SHORT
+                    ).show()
+                    render()
+                }
+            ),
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
     }
 
     private fun onRow(row: Row) {

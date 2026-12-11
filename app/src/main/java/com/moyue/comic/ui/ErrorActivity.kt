@@ -8,7 +8,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.moyue.comic.data.Analytics
@@ -141,23 +140,26 @@ class ErrorActivity : AppCompatActivity() {
         val input = EditText(this)
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         input.hint = getString(com.moyue.comic.R.string.password_hint)
-        input.setPadding(dp(12), dp(10), dp(12), dp(10))
+        input.setPadding(dp(12), dp(12), dp(12), dp(12))
+        input.minHeight = dp(44)
 
-        AlertDialog.Builder(this)
-            .setTitle(com.moyue.comic.R.string.error_input_password)
-            .setView(input)
-            .setPositiveButton(com.moyue.comic.R.string.ok) { _, _ ->
-                val pw = input.text.toString()
-                if (pw.isNotEmpty()) {
-                    val pid = intent.getStringExtra("packageId") ?: ""
-                    if (pid.isNotEmpty()) PasswordStore.put(pid, pw)
-                    Analytics.log(this, "password_input",
-                        "fmt" to packageFormat(), "ok" to pid.isNotEmpty())
-                    retryOpen()
+        showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.error_input_password),
+            body = mkDialogScrollHost(input),
+            actions = listOf(
+                getString(com.moyue.comic.R.string.ok) to {
+                    val pw = input.text.toString()
+                    if (pw.isNotEmpty()) {
+                        val pid = intent.getStringExtra("packageId") ?: ""
+                        if (pid.isNotEmpty()) PasswordStore.put(pid, pw)
+                        Analytics.log(this, "password_input",
+                            "fmt" to packageFormat(), "ok" to pid.isNotEmpty())
+                        retryOpen()
+                    }
                 }
-            }
-            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-            .show()
+            ),
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
     }
 
     /**

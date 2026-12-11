@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -196,11 +195,16 @@ class WorksGridActivity : AppCompatActivity() {
      */
     private fun extractAndOpen(info: InnerArchiveInfo) {
         if (SubArchiveCache.tooLarge(info)) {
-            AlertDialog.Builder(this)
-                .setTitle(com.moyue.comic.R.string.works_inner_too_large_title)
-                .setMessage(getString(com.moyue.comic.R.string.works_inner_too_large, info.name))
-                .setPositiveButton(com.moyue.comic.R.string.ok, null)
-                .show()
+            showMoyueDialog(
+                title = getString(com.moyue.comic.R.string.works_inner_too_large_title),
+                body = mkText(
+                    getString(com.moyue.comic.R.string.works_inner_too_large, info.name),
+                    14f, false, INK
+                ),
+                actions = listOf(
+                    getString(com.moyue.comic.R.string.ok) to {}
+                )
+            )
             return
         }
         busy = true

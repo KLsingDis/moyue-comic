@@ -313,4 +313,6 @@
     <string name="shelf_filter_unread">未读</string>
     <string name="shelf_filter_finished">已读</string>
     <string name="shelf_filter_empty">没有匹配的漫画</string>
+    <string name="reader_seg_next">▼ 下一段</string>
+    <string name="reader_seg_prev">▲ 上一段</string>
 </resources>

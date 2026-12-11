@@ -68,7 +68,15 @@ class PermissionGuideActivity : AppCompatActivity() {
             getString(com.moyue.comic.R.string.perm_note),
             11f, false, INK2
         ))
-        return root
+
+        // 整页可滚：150% + 日文下正文与三个按钮加起来会超出 1024px，
+        // 底部的「说明」与「继续」就会被裁掉（真机 EPD106A 实测）。
+        val host = android.widget.ScrollView(this)
+        host.isFillViewport = true
+        host.addView(root, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        return host
     }
 
     private fun hasAccess(): Boolean {

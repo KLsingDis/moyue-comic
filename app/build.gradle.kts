@@ -109,6 +109,10 @@ dependencies {
     runtimeOnly("org.slf4j:slf4j-nop:2.0.13")
 
     testImplementation("junit:junit:4.13.2")
+
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:rules:1.5.0")
 }
 
 // 真文件集成测试：样本目录用 -PsamplesDir=... 指定，默认 ./samples

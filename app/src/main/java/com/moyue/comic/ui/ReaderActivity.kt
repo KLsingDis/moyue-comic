@@ -14,8 +14,12 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import com.moyue.comic.data.Analytics
 import com.moyue.comic.data.ArchiveException
@@ -65,6 +69,7 @@ class ReaderActivity : AppCompatActivity() {
     private lateinit var seekLabel: TextView
     private lateinit var zones: LinearLayout
     private lateinit var segArrow: TextView
+    private lateinit var segNext: TextView
     private lateinit var scaleDetector: android.view.ScaleGestureDetector
 
     private var source: PageSource? = null
@@ -121,9 +126,6 @@ class ReaderActivity : AppCompatActivity() {
      */
     private var restoreSeg = -1
 
-    /** 点击区当前朝向：有段 = 竖三段（上/中/下），无段 = 横三段（左/中/右） */
-    private var zonesVertical = false
-
     private var sessionStart = 0L
     private var flips = 0
 
@@ -135,6 +137,9 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 沉浸式全屏：布局延伸到状态栏/导航栏下面，再主动把两条系统栏藏起来。
+        // 只作用于阅读页，书架/浏览/设置的行为不变。
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         val id = intent.getStringExtra("seriesId") ?: ""
         val s = SeriesRepo.get(id)
         if (s == null) {
@@ -167,8 +172,38 @@ class ReaderActivity : AppCompatActivity() {
         }
 
         setContentView(buildUi())
+        installImmersiveInsets()
+        applyImmersive()
         sessionStart = System.currentTimeMillis()
         openSource()
+    }
+
+    /**
+     * 藏起状态栏与导航栏，只允许从屏幕边缘临时划出（划出后自动收回）。
+     * 对话框关闭 / 从设置页回来都会重新调用，避免系统栏永久回到屏幕上。
+     */
+    private fun applyImmersive() {
+        if (!::rootView.isInitialized) return
+        // 必须把 decorView 交给 compat 控制器：API < 30 时它退化成
+        // View.setSystemUiVisibility，只对窗口根生效；传内容视图（rootView 的父级
+        // 是 android.R.id.content）在 Android 8.1 上标志位传不到 WindowManager，
+        // 系统栏根本不会隐藏（真机 EPD106A / API 27 实测红过一轮）。
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    /** 浮层工具栏补系统栏 inset；pageArea 仍是整屏，不受影响。 */
+    private fun installImmersiveInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topOverlay.updatePadding(top = bars.top)
+            // 快捷栏底部安全间距：150% 档最后一行会贴着屏幕下沿，留 6dp 呼吸位
+        bottomOverlay.updatePadding(bottom = bars.bottom + dp(6))
+            insets
+        }
     }
 
     /**
@@ -256,6 +291,7 @@ class ReaderActivity : AppCompatActivity() {
         // 顶栏与底部快捷栏作为浮层叠在上层，显隐完全不改变 pageArea 尺寸，零重排闪动。
         pageArea = FrameLayout(this)
         pageArea.setBackgroundColor(PAPER)
+        pageArea.tag = "reader_page_area"
 
         image = ImageView(this)
         image.scaleType = ImageView.ScaleType.MATRIX
@@ -266,15 +302,39 @@ class ReaderActivity : AppCompatActivity() {
         zones = LinearLayout(this)
         zones.orientation = LinearLayout.HORIZONTAL
         val left = View(this); val mid = View(this); val right = View(this)
-        installZone(left) { zoneTap(-1, horizontal = true) }
-        installZone(right) { zoneTap(1, horizontal = true) }
-        installZone(mid) { toggleBar() }
+        installZone(left) {
+            zoneTap(ReaderTapZones.actionFor(ReaderTapZones.Zone.LEFT, Prefs.rtlRead(this)))
+        }
+        installZone(right) {
+            zoneTap(ReaderTapZones.actionFor(ReaderTapZones.Zone.RIGHT, Prefs.rtlRead(this)))
+        }
+        installZone(mid) { zoneTap(ReaderTapZones.Action.MENU) }
         zones.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         zones.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         zones.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         pageArea.addView(zones, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
+
+        // 分段页的常驻按钮：只走段、不翻页。位置固定右下角，仅段数 >1 时显示；
+        // 显隐用 INVISIBLE/GONE 不影响 pageArea 尺寸（它是浮层）。
+        segNext = mkText("", 13f, false, INK)
+        segNext.gravity = Gravity.CENTER
+        segNext.setPadding(dp(12), dp(8), dp(12), dp(8))
+        segNext.minHeight = dp(40)
+        segNext.setBackgroundColor(CHIP)
+        segNext.visibility = View.GONE
+        segNext.tag = "reader_seg_next"
+        segNext.setOnClickListener {
+            val dir = ReaderTapZones.segmentButtonDirection(segIndex, segStarts.size)
+            ReaderTapZones.segmentTarget(segIndex, segStarts.size, dir)?.let { jumpToSegment(it) }
+        }
+        val lpSeg = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lpSeg.gravity = Gravity.BOTTOM or Gravity.END
+        lpSeg.setMargins(0, 0, dp(12), dp(16))
+        pageArea.addView(segNext, lpSeg)
 
         loading = mkText(getString(com.moyue.comic.R.string.loading), 13f, false, INK2)
         loading.gravity = Gravity.CENTER
@@ -326,6 +386,7 @@ class ReaderActivity : AppCompatActivity() {
         topBar.addView(title, titleLp)
 
         indicator = mkText("", 13f, false, INK)
+        indicator.tag = "reader_page_indicator"
         topBar.addView(indicator)
 
         segArrow = mkText("▼", 12f, false, INK2)
@@ -399,12 +460,15 @@ class ReaderActivity : AppCompatActivity() {
         fun quickChip(row: LinearLayout, onClick: () -> Unit): TextView {
             val t = mkText("", 12f, false, INK)
             t.gravity = Gravity.CENTER
-            t.setPadding(dp(4), dp(9), dp(4), dp(9))
+            // 横向留白放在 chip 内部：150% + 日文下长标签会自动换行，
+            // 旧版 4dp 内边距会让文字贴到背景边缘，看起来像被裁掉。
+            t.setPadding(dp(8), dp(10), dp(8), dp(10))
+            t.minHeight = dp(40)
             t.setBackgroundColor(CHIP)
-            t.maxLines = 1
-            t.ellipsize = TextUtils.TruncateAt.END
             t.setOnClickListener { onClick() }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            // 同行 chip 恒等高（MATCH_PARENT + 父行 wrap_content，LinearLayout
+            // 会按最高那个统一高度），修掉「高低不齐」。
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(3), 0, dp(3), 0)
             row.addView(t, lp)
             return t
@@ -445,18 +509,9 @@ class ReaderActivity : AppCompatActivity() {
         }
 
         thumbChip = quickChip(barRow2) {
-            val src = source ?: return@quickChip
+            if (source == null) return@quickChip
             toggleBar()
-            PageGridDialog(this, total, index, src) { pos ->
-                if (pos != index) {
-                    index = pos
-                    spreadPart = 0
-                    panOffsetY = 0
-                    panOffsetX = 0f
-                    zoomScale = 1f
-                    render()
-                }
-            }.show()
+            openPageGrid()
         }
         thumbChip.text = getString(com.moyue.comic.R.string.reader_thumb)
 
@@ -530,6 +585,45 @@ class ReaderActivity : AppCompatActivity() {
         if (on) updateQuickBar()
     }
 
+    /** 缩略图九宫格：快捷栏与真机适配测试共用的唯一入口。 */
+    private fun openPageGrid(): PageGridDialog? {
+        val src = source ?: return null
+        val grid = PageGridDialog(this, total, index, src) { pos ->
+            if (pos != index) {
+                index = pos
+                spreadPart = 0
+                panOffsetY = 0
+                panOffsetX = 0f
+                zoomScale = 1f
+                render()
+            }
+        }
+        // 对话框 onStart 会恢复系统栏；关掉后把阅读页的沉浸式重新装回去
+        grid.setOnDismissListener { applyImmersive() }
+        grid.show()
+        return grid
+    }
+
+    /**
+     * 真机 UI 适配测试入口（`UiFitTest` 专用）。
+     *
+     * 六个浮层都只能从阅读页内部的私有方法打开，仪器测试拿不到引用；
+     * 这里做一层薄映射，测试只负责「打开 → 截图 → 遍历 decorView」。
+     * 生产代码不调用它，行为与用户点菜单完全一致。
+     */
+    internal fun fitOpenOverlay(name: String): android.app.Dialog? = when (name) {
+        "crop" -> showCropBookDialog()
+        "jump" -> showJumpDialog()
+        "menu" -> showPageMenu()
+        "grid" -> openPageGrid()
+        "manual" -> showManualCropEditor()
+        "toolbar" -> {
+            if (topOverlay.visibility != View.VISIBLE) toggleBar() else updateQuickBar()
+            null
+        }
+        else -> null
+    }
+
     private fun flip(delta: Int) {
         val target = index + delta
         if (target < 0 || target >= total) return
@@ -545,35 +639,38 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     /**
-     * 三段点击区的点击语义（1.3.8 + 2.1 双页拆分）。
+     * 三段点击区的点击语义（全页恒定）。
      *
-     * 有段（适应宽度溢出）：区为竖三段，上 = 上一段、下 = 下一段，
-     * 首/末段再按同方向直通上/下一页；无段：横三段，左/右 = 上/下一页，
-     * 命中双页跨页时先在同一页的半页之间步进。中央永远是工具栏。
+     * 左 / 右 = 上一页 / 下一页（右开只交换左右），中央永远是工具栏。
+     * 「适应宽度」的分段不参与点击：段内浏览只靠上下拖动和右下角按钮，
+     * 同一个位置在任何页、任何模式下含义都一样。
      */
-    private fun zoneTap(dir: Int, horizontal: Boolean = false) {
-        if (segStarts.size > 1) {
-            stepSegment(dir)
-        } else {
-            val step = if (horizontal && Prefs.rtlRead(this)) -dir else dir
-            if (currentIsSpread && Prefs.splitSpread(this)) {
-                if (step > 0 && spreadPart == 0) {
-                    spreadPart = 1
-                    panOffsetY = 0
-                    panOffsetX = 0f
-                    zoomScale = 1f
-                    render()
-                    return
-                } else if (step < 0 && spreadPart == 1) {
-                    spreadPart = 0
-                    panOffsetY = 0
-                    panOffsetX = 0f
-                    zoomScale = 1f
-                    render()
-                    return
+    private fun zoneTap(action: ReaderTapZones.Action) {
+        when (action) {
+            ReaderTapZones.Action.MENU -> toggleBar()
+            ReaderTapZones.Action.PREV, ReaderTapZones.Action.NEXT -> {
+                val dir = if (action == ReaderTapZones.Action.NEXT) 1 else -1
+                when (ReaderTapZones.spreadStep(
+                    action, spreadPart, currentIsSpread, Prefs.splitSpread(this)
+                )) {
+                    ReaderTapZones.SpreadStep.HALF_FORWARD -> {
+                        spreadPart = 1
+                        panOffsetY = 0
+                        panOffsetX = 0f
+                        zoomScale = 1f
+                        render()
+                    }
+                    ReaderTapZones.SpreadStep.HALF_BACK -> {
+                        spreadPart = 0
+                        panOffsetY = 0
+                        panOffsetX = 0f
+                        zoomScale = 1f
+                        render()
+                    }
+                    ReaderTapZones.SpreadStep.PAGE -> flip(dir)
+                    ReaderTapZones.SpreadStep.NONE -> Unit
                 }
             }
-            flip(step)
         }
     }
 
@@ -581,11 +678,11 @@ class ReaderActivity : AppCompatActivity() {
         if (Prefs.volumeTurn(this)) {
             when (keyCode) {
                 android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    zoneTap(1)
+                    zoneTap(ReaderTapZones.Action.NEXT)
                     return true
                 }
                 android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
-                    zoneTap(-1)
+                    zoneTap(ReaderTapZones.Action.PREV)
                     return true
                 }
             }
@@ -593,32 +690,11 @@ class ReaderActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    /** 段切换 = 同一位图改 matrix 平移，零解码；预取链路不变（仍预取下一页） */
-    private fun stepSegment(dir: Int) {
-        val next = segIndex + dir
-        if (next < 0 || next >= segStarts.size) {
-            if (currentIsSpread && Prefs.splitSpread(this)) {
-                if (dir > 0 && spreadPart == 0) {
-                    spreadPart = 1
-                    panOffsetY = 0
-                    panOffsetX = 0f
-                    zoomScale = 1f
-                    render()
-                    return
-                } else if (dir < 0 && spreadPart == 1) {
-                    spreadPart = 0
-                    panOffsetY = 0
-                    panOffsetX = 0f
-                    zoomScale = 1f
-                    render()
-                    return
-                }
-            }
-            flip(dir)
-            return
-        }
-        segIndex = next
-        panOffsetY = segStarts[next]
+    /** 段切换 = 同一位图改 matrix 平移，零解码；只允许在段内移动，绝不翻页。 */
+    private fun jumpToSegment(target: Int) {
+        if (target !in 0 until segStarts.size || target == segIndex) return
+        segIndex = target
+        panOffsetY = segStarts[target]
         current?.let { applyMatrix(it, pageBox()) }
         updateSegUi()
         saveProgress(false)
@@ -634,8 +710,9 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     /**
-     * 页码 + 段号 + 段箭头 + 点击区朝向。
+     * 页码 + 段号 + 段箭头 + 右下角分段按钮。
      * 段号仅段数 >1 时显示：整页模式下指示器与 1.3.7 逐字一致。
+     * 热区朝向恒为横三段，这里不再改动 zones。
      */
     private fun updateSegUi() {
         val n = segStarts.size
@@ -644,17 +721,15 @@ class ReaderActivity : AppCompatActivity() {
         ) else getString(com.moyue.comic.R.string.reader_page, index + 1, total)
         segArrow.visibility = if (n > 1) View.VISIBLE else View.INVISIBLE
         segArrow.text = if (segIndex < n - 1) "▼" else "▲"
-        val vertical = n > 1
-        if (vertical != zonesVertical) {
-            zonesVertical = vertical
-            zones.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            for (i in 0 until zones.childCount) {
-                zones.getChildAt(i).layoutParams = if (vertical) {
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                } else {
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                }
-            }
+        val dir = ReaderTapZones.segmentButtonDirection(segIndex, n)
+        if (dir == 0) {
+            segNext.visibility = View.GONE
+        } else {
+            segNext.visibility = View.VISIBLE
+            segNext.text = getString(
+                if (dir > 0) com.moyue.comic.R.string.reader_seg_next
+                else com.moyue.comic.R.string.reader_seg_prev
+            )
         }
     }
 
@@ -1061,7 +1136,7 @@ class ReaderActivity : AppCompatActivity() {
      * 长按菜单。所有项都是「当前这一页」能立刻做的事，不放需要另开页面的深层设置：
      * 墨水屏上一次菜单刷新要一两秒，层级越深越难用。
      */
-    private fun showPageMenu() {
+    private fun showPageMenu(): android.app.Dialog {
         val labels = ArrayList<String>()
         val actions = ArrayList<() -> Unit>()
 
@@ -1111,37 +1186,44 @@ class ReaderActivity : AppCompatActivity() {
             finish()
         }
 
-        AlertDialog.Builder(this)
-            .setTitle(getString(com.moyue.comic.R.string.reader_page, index + 1, total))
-            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
-            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-            .show()
+        val dlg = showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.reader_page, index + 1, total),
+            items = labels.zip(actions),
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
         Analytics.log(this, "reader_menu", "index" to index + 1, "fmt" to series.format)
+        return dlg
     }
 
     /** 跳页：直接输页码，比拖动滑块准且快（墨水屏上滑块尤其难对准） */
-    private fun showJumpDialog() {
+    private fun showJumpDialog(): android.app.Dialog {
         val input = android.widget.EditText(this)
         input.inputType = android.text.InputType.TYPE_CLASS_NUMBER
         input.hint = getString(com.moyue.comic.R.string.reader_jump_hint, total)
         input.setText((index + 1).toString())
         input.setSelection(input.text.length)
-        input.setPadding(dp(12), dp(10), dp(12), dp(10))
+        input.setPadding(dp(12), dp(12), dp(12), dp(12))
+        input.minHeight = dp(44)
 
-        AlertDialog.Builder(this)
-            .setTitle(com.moyue.comic.R.string.reader_menu_jump)
-            .setView(input)
-            .setPositiveButton(com.moyue.comic.R.string.ok) { _, _ ->
-                val n = input.text.toString().trim().toIntOrNull() ?: return@setPositiveButton
-                val target = (n - 1).coerceIn(0, total - 1)
-                if (target == index) return@setPositiveButton
-                index = target
-                panOffsetY = 0
-                flips++
-                render()
-            }
-            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-            .show()
+        return showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.reader_menu_jump),
+            body = mkDialogScrollHost(input),
+            actions = listOf(
+                getString(com.moyue.comic.R.string.ok) to {
+                    val n = input.text.toString().trim().toIntOrNull()
+                    if (n != null) {
+                        val target = (n - 1).coerceIn(0, total - 1)
+                        if (target != index) {
+                            index = target
+                            panOffsetY = 0
+                            flips++
+                            render()
+                        }
+                    }
+                }
+            ),
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
     }
 
     /**
@@ -1152,13 +1234,14 @@ class ReaderActivity : AppCompatActivity() {
      * 「跟随全局」与「关」是两个不同的 chip：前者跟着全局设置走，
      * 后者把本书钉死在关。清除按钮删整条记录，全部回退全局。
      */
-    private fun showCropBookDialog() {
+    private fun showCropBookDialog(): android.app.Dialog {
         var selLvl = CropStore.bookLevelCode(this, series.packageId, series.seriesId)
         var selMar = CropStore.bookMarginPct(this, series.packageId, series.seriesId)
+        var dlg: android.app.Dialog? = null
 
         val content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        content.setPadding(dp(16), dp(8), dp(16), 0)
+        content.setPadding(dp(2), dp(2), dp(2), dp(2))
 
         // 档位：null = 跟随全局，其余用落盘 code（不得改名）
         val lvlOptions = listOf<String?>(null) + PixelMath.CropLevel.values().map { it.code }
@@ -1200,14 +1283,15 @@ class ReaderActivity : AppCompatActivity() {
             for (i in labels.indices) {
                 val c = mkText(labels[i], 12f, false, INK)
                 c.gravity = Gravity.CENTER
-                c.setPadding(0, dp(10), 0, dp(10))
+                c.setPadding(dp(6), dp(10), dp(6), dp(10))
+                c.minHeight = dp(40)
                 c.setOnClickListener {
                     if (isOn(i)) return@setOnClickListener
                     pick(i)
                     refresh()
                     apply()
                 }
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 lp.setMargins(dp(3), 0, dp(3), 0)
                 row.addView(c, lp)
                 chips.add(c)
@@ -1222,27 +1306,13 @@ class ReaderActivity : AppCompatActivity() {
         content.addView(mkSpace(4))
         content.addView(chipRow(marOptions.map { "$it%" }, { marOptions[it] == selMar }, { selMar = marOptions[it] }))
 
-        val dlg = AlertDialog.Builder(this)
-            .setTitle(com.moyue.comic.R.string.crop_book_title)
-            .setView(content)
-            .setPositiveButton(com.moyue.comic.R.string.ok, null)
-            .setNegativeButton(com.moyue.comic.R.string.crop_book_clear) { _, _ ->
-                CropStore.clear(this, series.packageId, series.seriesId)
-                Analytics.log(this, "crop_manual_reset", "reason" to "book", "index" to index + 1)
-                toast(getString(com.moyue.comic.R.string.crop_book_cleared))
-                restoreSeg = -1
-                segIndex = 0
-                render()
-            }
-            .create()
-
         // 第三层入口：手动框本页。放在对话框正文里而不是底部第三个按钮 ——
         // 三按钮在墨水屏上会挤成一行小字，点错成本高。
         content.addView(mkSpace(14))
         content.addView(cropActionRow(
             getString(com.moyue.comic.R.string.crop_manual_entry), true
         ) {
-            dlg.dismiss()
+            dlg?.dismiss()
             showManualCropEditor()
         })
 
@@ -1257,12 +1327,30 @@ class ReaderActivity : AppCompatActivity() {
                 toast(getString(com.moyue.comic.R.string.crop_manual_page_restored))
                 restoreSeg = -1
                 segIndex = 0
-                dlg.dismiss()
+                dlg?.dismiss()
                 render()
             })
         }
 
-        dlg.show()
+        val d: android.app.Dialog = showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.crop_book_title),
+            body = mkDialogScrollHost(content),
+            actions = listOf(
+                getString(com.moyue.comic.R.string.ok) to {},
+                getString(com.moyue.comic.R.string.crop_book_clear) to {
+                    CropStore.clear(this, series.packageId, series.seriesId)
+                    Analytics.log(
+                        this, "crop_manual_reset", "reason" to "book", "index" to index + 1
+                    )
+                    toast(getString(com.moyue.comic.R.string.crop_book_cleared))
+                    restoreSeg = -1
+                    segIndex = 0
+                    render()
+                }
+            )
+        )
+        dlg = d
+        return d
     }
 
     /** 对话框里的一行整宽动作（CHIP 底；主操作用 INK 底白字） */
@@ -1270,6 +1358,7 @@ class ReaderActivity : AppCompatActivity() {
         val t = mkText(label, 14f, true, if (primary) PAPER else INK)
         t.gravity = Gravity.CENTER
         t.setPadding(dp(12), dp(12), dp(12), dp(12))
+        t.minHeight = dp(44)
         t.setBackgroundColor(if (primary) INK else CHIP)
         t.setOnClickListener { onClick() }
         return t
@@ -1280,11 +1369,11 @@ class ReaderActivity : AppCompatActivity() {
      * 「应用」写 CropStore 后回到第 1 段重渲染（段号是裁后位图的坐标，
      * 配置一改旧段号不再成立）。
      */
-    private fun showManualCropEditor() {
+    private fun showManualCropEditor(): android.app.Dialog {
         val pageIndex = index
         val page = pageIndex + 1
         val cfg = cropConfigFor(pageIndex)
-        CropEditorDialog(
+        val editor = CropEditorDialog(
             act = this,
             pageNo = page,
             pageCount = total,
@@ -1305,7 +1394,11 @@ class ReaderActivity : AppCompatActivity() {
                 segIndex = 0
                 render()
             }
-        ).show()
+        )
+        // 裁剪编辑器 onStart 会恢复系统栏；关掉后重新隐藏
+        editor.setOnDismissListener { applyImmersive() }
+        editor.show()
+        return editor
     }
 
     private fun cropScopeLabel(scope: String): String = getString(
@@ -1318,18 +1411,19 @@ class ReaderActivity : AppCompatActivity() {
     )
 
     /** 书签列表：点一条跳过去 */
-    private fun showBookmarks(marks: List<Int>) {
-        val labels = marks.map { getString(com.moyue.comic.R.string.reader_page, it, total) }
-            .toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(com.moyue.comic.R.string.reader_menu_bookmarks_title)
-            .setItems(labels) { _, which ->
-                index = (marks[which] - 1).coerceIn(0, total - 1)
+    private fun showBookmarks(marks: List<Int>): android.app.Dialog {
+        val items = marks.map {
+            getString(com.moyue.comic.R.string.reader_page, it, total) to {
+                index = (it - 1).coerceIn(0, total - 1)
                 panOffsetY = 0
                 render()
             }
-            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-            .show()
+        }
+        return showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.reader_menu_bookmarks_title),
+            items = items,
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
     }
 
     private fun toast(msg: String) {
@@ -1384,6 +1478,7 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyImmersive()
         // 界面缩放档位变了要整体重建（顶栏字号/高度都是构建时算的）；
         // 只改画质开关的话重建没必要，下面按签名重渲染一页就够
         if (ScaleGate.rebuildIfChanged(this)) return
@@ -1411,6 +1506,12 @@ class ReaderActivity : AppCompatActivity() {
                 applyContrast()
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 系统栏被临时划出、或从对话框/设置页回来，都重新藏起来
+        if (hasFocus) applyImmersive()
     }
 
     /**

@@ -14,7 +14,6 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -115,7 +114,9 @@ class LibraryActivity : AppCompatActivity() {
 
         val header = mkHeader(getString(com.moyue.comic.R.string.library_title))
         searchBtn = mkText(getString(com.moyue.comic.R.string.shelf_search), 13f, false, INK)
+        searchBtn.gravity = Gravity.CENTER
         searchBtn.setPadding(dp(10), dp(6), dp(10), dp(6))
+        searchBtn.minHeight = dp(40)
         searchBtn.setBackgroundColor(CHIP)
         searchBtn.setOnClickListener {
             val show = searchRow.visibility != View.VISIBLE
@@ -133,7 +134,9 @@ class LibraryActivity : AppCompatActivity() {
         ).apply { marginEnd = dp(6) })
 
         val refreshBtn = mkText(getString(com.moyue.comic.R.string.library_refresh), 13f, false, INK)
+        refreshBtn.gravity = Gravity.CENTER
         refreshBtn.setPadding(dp(10), dp(6), dp(10), dp(6))
+        refreshBtn.minHeight = dp(40)
         refreshBtn.setBackgroundColor(CHIP)
         refreshBtn.setOnClickListener {
             if (scanning) {
@@ -155,7 +158,9 @@ class LibraryActivity : AppCompatActivity() {
             getString(if (grid) com.moyue.comic.R.string.library_view_list else com.moyue.comic.R.string.library_view_grid),
             13f, false, INK
         )
+        toggleBtn.gravity = Gravity.CENTER
         toggleBtn.setPadding(dp(10), dp(6), dp(10), dp(6))
+        toggleBtn.minHeight = dp(40)
         toggleBtn.setBackgroundColor(CHIP)
         toggleBtn.setOnClickListener {
             grid = !grid
@@ -184,6 +189,7 @@ class LibraryActivity : AppCompatActivity() {
         searchInput.isSingleLine = true
         searchInput.setBackgroundColor(CHIP)
         searchInput.setPadding(dp(10), dp(8), dp(10), dp(8))
+        searchInput.minHeight = dp(40)
         searchInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -196,7 +202,9 @@ class LibraryActivity : AppCompatActivity() {
             }
         })
         val clearBtn = mkText("✕", 13f, false, INK)
+        clearBtn.gravity = Gravity.CENTER
         clearBtn.setPadding(dp(12), dp(8), dp(12), dp(8))
+        clearBtn.minHeight = dp(40)
         clearBtn.setBackgroundColor(CHIP)
         clearBtn.setOnClickListener {
             searchInput.setText("")
@@ -224,6 +232,7 @@ class LibraryActivity : AppCompatActivity() {
             val chip = mkText(getString(resId), 12f, false, INK)
             chip.gravity = Gravity.CENTER
             chip.setPadding(dp(8), dp(5), dp(8), dp(5))
+            chip.minHeight = dp(40)
             chip.setOnClickListener {
                 if (Prefs.shelfFilter(this) != key) {
                     Prefs.setShelfFilter(this, key)
@@ -231,7 +240,7 @@ class LibraryActivity : AppCompatActivity() {
                     refreshFilteredView()
                 }
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.marginEnd = dp(4)
             filterBar.addView(chip, lp)
             filterChips[key] = chip
@@ -239,6 +248,7 @@ class LibraryActivity : AppCompatActivity() {
         sortBtn = mkText("", 12f, false, INK)
         sortBtn.gravity = Gravity.CENTER
         sortBtn.setPadding(dp(10), dp(5), dp(10), dp(5))
+        sortBtn.minHeight = dp(40)
         sortBtn.setBackgroundColor(CHIP)
         sortBtn.setOnClickListener {
             val next = if (Prefs.shelfSort(this) == Prefs.SORT_RECENT) Prefs.SORT_TITLE else Prefs.SORT_RECENT
@@ -252,6 +262,9 @@ class LibraryActivity : AppCompatActivity() {
 
         statusView = mkText("", 11f, false, INK2)
         statusView.setPadding(dp(16), dp(4), dp(16), dp(6))
+        // 有隐藏/排除时这行本身就是「去设置」的入口，必须够 40dp 才点得中
+        statusView.minHeight = dp(40)
+        statusView.gravity = Gravity.CENTER_VERTICAL
         root.addView(statusView)
 
         val content = LinearLayout(this)
@@ -734,11 +747,11 @@ class LibraryActivity : AppCompatActivity() {
         labels.add(getString(com.moyue.comic.R.string.shelf_menu_remove))
         actions.add { confirmRemove(s) }
 
-        AlertDialog.Builder(this)
-            .setTitle(displaySeriesTitle(s.title))
-            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
-            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-            .show()
+        showMoyueDialog(
+            title = displaySeriesTitle(s.title),
+            items = labels.zip(actions),
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
     }
 
     /**
@@ -754,12 +767,14 @@ class LibraryActivity : AppCompatActivity() {
             getString(com.moyue.comic.R.string.shelf_delete_msg_multi, name, works)
         else
             getString(com.moyue.comic.R.string.shelf_delete_msg, name)
-        AlertDialog.Builder(this)
-            .setTitle(com.moyue.comic.R.string.shelf_delete_title)
-            .setMessage(msg)
-            .setPositiveButton(com.moyue.comic.R.string.shelf_delete_confirm) { _, _ -> runDelete(s) }
-            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-            .show()
+        showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.shelf_delete_title),
+            body = mkText(msg, 14f, false, INK),
+            actions = listOf(
+                getString(com.moyue.comic.R.string.shelf_delete_confirm) to { runDelete(s) }
+            ),
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
     }
 
     /** 确认框里给人看的文件名：SAF 用文档显示名，普通路径取末段 */
@@ -862,19 +877,24 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun confirmRemove(s: VirtualSeries) {
-        AlertDialog.Builder(this)
-            .setTitle(com.moyue.comic.R.string.shelf_remove_title)
-            .setMessage(getString(com.moyue.comic.R.string.shelf_remove_msg, displaySeriesTitle(s.title)))
-            .setPositiveButton(com.moyue.comic.R.string.shelf_menu_remove) { _, _ ->
-                Prefs.hide(this, s.packageId)
-                // 快照保留原始扫描结果：计数要按 hidden ∩ 结果求交集，
-                // 这里直接删掉会让「已隐藏 N 部」归零。
-                ensureLoaded()
-                Toast.makeText(this, com.moyue.comic.R.string.shelf_remove_done, Toast.LENGTH_SHORT).show()
-                Analytics.log(this, "shelf_remove", "fmt" to s.format)
-            }
-            .setNegativeButton(com.moyue.comic.R.string.cancel, null)
-            .show()
+        showMoyueDialog(
+            title = getString(com.moyue.comic.R.string.shelf_remove_title),
+            body = mkText(
+                getString(com.moyue.comic.R.string.shelf_remove_msg, displaySeriesTitle(s.title)),
+                14f, false, INK
+            ),
+            actions = listOf(
+                getString(com.moyue.comic.R.string.shelf_menu_remove) to {
+                    Prefs.hide(this, s.packageId)
+                    // 快照保留原始扫描结果：计数要按 hidden ∩ 结果求交集，
+                    // 这里直接删掉会让「已隐藏 N 部」归零。
+                    ensureLoaded()
+                    Toast.makeText(this, com.moyue.comic.R.string.shelf_remove_done, Toast.LENGTH_SHORT).show()
+                    Analytics.log(this, "shelf_remove", "fmt" to s.format)
+                }
+            ),
+            cancel = getString(com.moyue.comic.R.string.cancel)
+        )
     }
 
     private class ShelfAdapter(

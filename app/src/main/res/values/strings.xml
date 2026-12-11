@@ -313,4 +313,6 @@
     <string name="shelf_filter_unread">Unread</string>
     <string name="shelf_filter_finished">Finished</string>
     <string name="shelf_filter_empty">No matching comics</string>
+    <string name="reader_seg_next">▼ Next part</string>
+    <string name="reader_seg_prev">▲ Previous part</string>
 </resources>
