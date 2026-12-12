@@ -155,8 +155,9 @@ MOYUE_RELEASE_KEY_PASSWORD      alias 密钥密码
 
 ## 当前状态与下一步
 
-- 当前版本 `1.4.2`（`versionCode = 17`），已发布：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.4.2 ，上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.4.1 （APK SHA-256 `b4fa1bf3…a508b2f0`）
-- 单测：8 个测试类 **145 个用例通过 / 0 失败**（共 149 个，其中 4 个 `RealArchiveTest` 需真实样本包，默认跳过，`-PsamplesDir=...` 可启用）。
+- 当前版本 `1.5.1`（`versionCode = 19`），已发布：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.5.1 （APK SHA-256 `ed997313…12d6ec`，6.03 MB），上一版：https://github.com/KLsingDis/moyue-comic/releases/tag/v1.5.0
+- 单测：12 个测试类 **196 个用例通过 / 0 失败**（共 200 个，其中 4 个 `RealArchiveTest` 需真实样本包，默认跳过，`-PsamplesDir=...` 可启用）。
+- 1.5.1 做真机 UI 验收并补上 1.5.0 说明里未随包的沉浸式：固定横三段点击（左/中/右 = 上一页/菜单/下一页）、分段页右下角常驻「▼/▲」只换段不翻页、全站可点 ≥40dp、对话框可滚 + 黑 chip 统一；新增 `scripts/dev/ui-fit-gate.ps1`（`[A1]`..`[A7]`）、`UiFitTest` 12 例与 48 张实机截图（`build/fit/`）。真机 EPD106A（Android 8.1 / 758×1024）15 例 0 失败 0 跳过，`ui-fit-gate: PASS`，任务单 `20261210-2213-ui-fit-sweep` 已 `passed`。踩坑：`executeShellCommand(...).close()` 不读输出会让 `pm grant` 吃 SIGPIPE（12 例全红）；PS 5.1 把字符串管道喂给 `git credential fill` 会丢协议行，`release.ps1` 已改临时文件 + `cmd` 重定向。
 - 已完成：虚拟系列拆分（U1）、封面进度条（U2）、包内作品封面网格（U3）、ZIP/RAR4/PDF 零解压随机访问、SAF 按需导入、RAR 分卷与密码、墨水屏厂商全刷、五语言 i18n、书签、书架置顶与移除记录、按书裁边/留白/手动裁剪（1.4.0）、目录级扫描过滤（1.4.1）、冷启动快照与书架删除文件（1.4.2）。
 - 1.3.1 修复真机（小米阅读器 6"/1024×768/212PPI/Android 8.1）三个问题：顶栏遮挡、UI 颗粒感、画面发糊。方案见 `docs/墨水屏画质修复方案-v1.md`。
 - 1.3.2 做阅读清晰度二轮：对比度四档（默认轻度）、页面适配「整页 / 适应宽度」、分步减半、`sp()` 取整；翻页链路改单 Job 取消 + 预取下一页 + 页码后置（R4）。方案见同文档第 10 节。
