@@ -103,6 +103,48 @@ function Get-Adb {
     return 'adb'
 }
 
+function Invoke-InstrumentFallback {
+    # EPD106A / MIUI 这类厂商机会拦 Gradle ddmlib 的安装-卸载通道：
+    # connectedDebugAndroidTest 常在 install 阶段就失败，一例都没跑完。
+    # 兜底完全走 adb：手工装两个 APK，再直接 am instrument 跑整包用例。
+    $mainApk = Join-Path $root 'app\build\outputs\apk\debug\app-debug.apk'
+    $testApk = Join-Path $root 'app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
+    if (-not (Test-Path $mainApk) -or -not (Test-Path $testApk)) {
+        Write-Host '      fallback: 缺少 APK，先跑 assembleDebug assembleDebugAndroidTest'
+        [void](Invoke-Gradle @('assembleDebug', 'assembleDebugAndroidTest'))
+    }
+    if (-not (Test-Path $mainApk) -or -not (Test-Path $testApk)) {
+        Write-Host '      fallback: 仍然没有 APK，放弃'
+        return $null
+    }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $adb install -r -t -g $mainApk 2>&1 | Write-Host
+    & $adb install -r -t $testApk 2>&1 | Write-Host
+    & $adb shell rm -rf /sdcard/moyue-fit | Out-Null
+    & $adb shell mkdir -p /sdcard/moyue-fit | Out-Null
+    $log = Join-Path $root 'build\dev\fit-gate-instrument.log'
+    # 不加 -r：raw 模式只吐 INSTRUMENTATION_STATUS 行，没有「OK (N tests)」汇总，
+    # 下面的计数会全部落成 0。普通模式才有汇总行。
+    $out = & $adb shell am instrument -w -e class com.moyue.comic.UiFitTest,com.moyue.comic.ReaderImmersiveTest com.moyue.comic.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1
+    $ErrorActionPreference = $prev
+    $out | Out-File -LiteralPath $log -Encoding UTF8
+    $text = ($out | Out-String)
+    $tests = 0
+    $failures = 0
+    $errors = 0
+    if ($text -match 'OK\s+\((\d+)\s+tests?\)') {
+        $tests = [int]$Matches[1]
+    } elseif ($text -match 'Tests run:\s*(\d+)') {
+        $tests = [int]$Matches[1]
+        if ($text -match 'Failures:\s*(\d+)') { $failures = [int]$Matches[1] }
+        if ($text -match 'Errors:\s*(\d+)') { $errors = [int]$Matches[1] }
+    }
+    if ($text -match 'shortMsg=Process crashed') { $errors = [Math]::Max($errors, 1) }
+    Write-Host ("      fallback log: " + $log)
+    return [pscustomobject]@{ Tests = $tests; Failures = $failures; Errors = $errors; Skipped = 0 }
+}
+
 # ------------------------------------------------------------------ [A1]
 Write-Host "=== [A1] 静态不变量 ==="
 $uiPath = Join-Path $root 'app\src\main\java\com\moyue\comic\ui\Ui.kt'
@@ -219,7 +261,7 @@ if (-not $SkipDevice) {
             if (Test-Path $d) { Remove-Item -LiteralPath $d -Recurse -Force }
         }
         $rc = Invoke-Gradle @('connectedDebugAndroidTest')
-        if ($rc -ne 0) { Fail ("gradlew connectedDebugAndroidTest exit " + $rc) }
+        if ($rc -ne 0) { Write-Host ("      gradle connectedDebugAndroidTest exit " + $rc + "（厂商机常在这里被拦，下面回退 adb）") }
         $d = [pscustomobject]@{ Tests = 0; Failures = 0; Errors = 0; Skipped = 0; Files = 0 }
         foreach ($dir in $outDirs) {
             $one = Count-Tests $dir
@@ -228,6 +270,18 @@ if (-not $SkipDevice) {
             $d.Errors += $one.Errors
             $d.Skipped += $one.Skipped
             $d.Files += $one.Files
+        }
+        # Gradle 通道被厂商拦掉、或者没跑够例数时，改走 adb 手工安装 + am instrument
+        if ($d.Tests -lt $MIN_DEVICE_TESTS) {
+            Write-Host '      -> 回退 adb 手工安装 + am instrument（整包重跑，计数以兜底为准）'
+            $m = Invoke-InstrumentFallback
+            if ($null -ne $m) {
+                $d.Tests = $m.Tests
+                $d.Failures = $m.Failures
+                $d.Errors = $m.Errors
+                $d.Skipped = $m.Skipped
+                $d.Files = 1
+            }
         }
         Write-Host ("      device: tests=" + $d.Tests + " failures=" + $d.Failures + " errors=" + $d.Errors + " skipped=" + $d.Skipped + " files=" + $d.Files)
         if ($d.Tests -lt $MIN_DEVICE_TESTS) { Fail ("仪器测试数量 " + $d.Tests + " < " + $MIN_DEVICE_TESTS) }

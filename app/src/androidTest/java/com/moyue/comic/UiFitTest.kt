@@ -2,22 +2,23 @@ package com.moyue.comic
 
 import android.Manifest
 import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Point
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -39,9 +40,7 @@ import com.moyue.comic.ui.SettingsActivity
 import com.moyue.comic.ui.WorksGridActivity
 import com.moyue.comic.ui.dp
 import org.junit.After
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
@@ -75,44 +74,55 @@ import java.util.zip.ZipOutputStream
 @RunWith(AndroidJUnit4::class)
 class UiFitTest {
 
-    private lateinit var ctx: Context
+    private val ctx: Context by lazy { ApplicationProvider.getApplicationContext() }
     private lateinit var libDir: File
     private lateinit var cbz: File
     private lateinit var seriesId: String
     private lateinit var outDir: File
 
-    @Before
-    fun setUp() {
-        ctx = ApplicationProvider.getApplicationContext()
+    /**
+     * 实验条件（存储权限 / 合成样张 / 书架目录）只在第一次用到时准备一次。
+     *
+     * 这里**故意不放在 `@Before`**：EPD106A 的厂商清理器在「进程已经起来、但还没有
+     * 任何可见窗口」的一两秒里会直接 kill（logcat: `BEGIN_MOGU_KILL_APP kill
+     * com.moyue.comic.debug`，紧跟着 `Crash of app ... running instrumentation`）。
+     * 合成样张要现画三页 758×1024 的网点图再压包，正好占掉这段时间。
+     * 所以每个用例先 `configure()` + 起锚点活动把窗口顶上去，再回来干重活。
+     */
+    private var prepared = false
+
+    private fun prepare() {
+        if (prepared) return
+        prepared = true
 
         // 书架要能直接扫目录，必须先拿到存储权限，否则会被权限引导页挡住
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Android 11+ 存储权限改成「所有文件访问」，运行时权限授了也没用，
             // 直接走 shell 的 appops 开关（adb 级权限，仪器测试拿得到）
-            try {
-                ui.executeShellCommand(
-                    "appops set ${ctx.packageName} MANAGE_EXTERNAL_STORAGE allow"
-                ).close()
-            } catch (e: Throwable) {
-                // 老系统 / 定制 ROM 没有这个 op，退回下面的运行时权限分支
-            }
+            runCatching { shell("appops set ${ctx.packageName} MANAGE_EXTERNAL_STORAGE allow") }
+            // 老系统 / 定制 ROM 没有这个 op，退回下面的运行时权限分支
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             for (p in listOf(
                 Manifest.permission.READ_EXTERNAL_STORAGE,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
             )) {
-                try {
-                    ui.grantRuntimePermission(ctx.packageName, p)
-                } catch (e: Throwable) {
-                    // 已经授予时部分 ROM 会抛异常，忽略即可
-                }
+                grantOrFail(p)
             }
         }
 
+        // 墨水屏是 Android 8.1：`grantRuntimePermission` 在部分 ROM 上不生效，
+        // 目录建不出来时截图会一路 FileNotFoundException。先用 shell 建好（uid 2000），
+        // 再让 mkdirs 兜底；两者都失败就直接报清楚，别等到第 8 页才炸。
         outDir = File(Environment.getExternalStorageDirectory(), "moyue-fit")
+        runCatching { shell("mkdir -p ${outDir.absolutePath}") }
         outDir.mkdirs()
+        if (!outDir.isDirectory || !outDir.canWrite()) {
+            throw AssertionError(
+                "截图目录不可写：${outDir.absolutePath}（外部存储权限没到手，先执行 " +
+                    "adb shell pm grant ${ctx.packageName} android.permission.WRITE_EXTERNAL_STORAGE）"
+            )
+        }
 
         // 固定实验条件：普通目录 + 不解包内虚拟系列 + 列表模式 + 整页阅读
         Prefs.setSafTreeUri(ctx, "")
@@ -201,44 +211,65 @@ class UiFitTest {
         configure(pct, lang)
         val problems = ArrayList<String>()
 
-        problems += shoot<LibraryActivity>(
-            Intent(ctx, LibraryActivity::class.java), "library", pct, lang, 1200
-        ) { hasLoadedList(it) }
+        // 墨水屏（EPD106A）的厂商清理器会在「应用没有前台 Activity」时立刻 freeze 并
+        // kill 整个进程（logcat: `remove TOP_APP -> com.moyue.comic.debug` 之后
+        // `BEGIN_MOGU_KILL_APP`）。`ActivityScenario.close()` 会启动 test APK 自己的
+        // `InstrumentationActivityInvoker$EmptyActivity`——那是一个独立进程的界面，
+        // 会把我们的任务整个顶到后台，于是每组跑到一半就被杀（表现为
+        // `shortMsg=Process crashed`）。
+        //
+        // 所以这里不用 ActivityScenario：直接 `startActivitySync` + 主线程 `finish()`，
+        // 活动都落在本应用同一个任务里，再常驻一个 PermissionGuideActivity 当锚点，
+        // 整组期间应用始终有前台界面。
+        //
+        // 锚点**不能**和自己的被测页面用同一个活动类：这台机器的
+        // ActivityManager 在「同任务里已经有一个同类实例、再来一次 NEW_TASK 启动」时
+        // 会卡死在 `START u0 ... PermissionGuideActivity` 之后（实测整整 45s 没有任何
+        // 生命周期回调，直到 `startActivitySync` 超时；6 个页面组 6 次全中）。
+        // 所以锚点直接兼职当 permission 页：先测它，再往它上面叠其余 7 页，
+        // 重活（合成样张）排在它后面，别拖慢冷启动。
+        val anchor = openAnchor()
+        try {
+            prepare()
+            problems += measure(anchor, "permission", pct, lang, 600) { true }
 
-        problems += shoot<BrowseActivity>(
-            Intent(ctx, BrowseActivity::class.java), "browse", pct, lang, 800
-        ) { hasLoadedList(it) }
+            problems += shoot<LibraryActivity>(
+                Intent(ctx, LibraryActivity::class.java), "library", pct, lang, 1200
+            ) { hasLoadedList(it) }
 
-        problems += shoot<SettingsActivity>(
-            Intent(ctx, SettingsActivity::class.java), "settings", pct, lang, 800
-        ) { true }
+            problems += shoot<BrowseActivity>(
+                Intent(ctx, BrowseActivity::class.java), "browse", pct, lang, 800
+            ) { hasLoadedList(it) }
 
-        problems += shoot<SeriesActivity>(
-            Intent(ctx, SeriesActivity::class.java).putExtra("seriesId", seriesId),
-            "series", pct, lang, 1000
-        ) { true }
+            problems += shoot<SettingsActivity>(
+                Intent(ctx, SettingsActivity::class.java), "settings", pct, lang, 800
+            ) { true }
 
-        problems += shoot<WorksGridActivity>(
-            Intent(ctx, WorksGridActivity::class.java)
-                .putExtra("packagePath", cbz.absolutePath),
-            "worksgrid", pct, lang, 1000
-        ) { hasLoadedList(it) }
+            problems += shoot<SeriesActivity>(
+                Intent(ctx, SeriesActivity::class.java).putExtra("seriesId", seriesId),
+                "series", pct, lang, 1000
+            ) { true }
 
-        problems += shoot<ErrorActivity>(
-            Intent(ctx, ErrorActivity::class.java).putExtra("kind", "DAMAGED"),
-            "error", pct, lang, 600
-        ) { true }
+            problems += shoot<WorksGridActivity>(
+                Intent(ctx, WorksGridActivity::class.java)
+                    .putExtra("packagePath", cbz.absolutePath),
+                "worksgrid", pct, lang, 1000
+            ) { hasLoadedList(it) }
 
-        problems += shoot<PermissionGuideActivity>(
-            Intent(ctx, PermissionGuideActivity::class.java), "permission", pct, lang, 600
-        ) { true }
+            problems += shoot<ErrorActivity>(
+                Intent(ctx, ErrorActivity::class.java).putExtra("kind", "DAMAGED"),
+                "error", pct, lang, 600
+            ) { true }
 
-        problems += shoot<ReaderActivity>(
-            Intent(ctx, ReaderActivity::class.java)
-                .putExtra("seriesId", seriesId)
-                .putExtra("startIndex", 0),
-            "reader", pct, lang, 900
-        ) { pageLoaded(it) }
+            problems += shoot<ReaderActivity>(
+                Intent(ctx, ReaderActivity::class.java)
+                    .putExtra("seriesId", seriesId)
+                    .putExtra("startIndex", 0),
+                "reader", pct, lang, 900
+            ) { pageLoaded(it) }
+        } finally {
+            runCatching { finish(anchor) }
+        }
 
         if (problems.isNotEmpty()) failWith("页面组", pct, lang, problems)
     }
@@ -246,8 +277,14 @@ class UiFitTest {
     private fun overlayGroup(pct: Int, lang: String) {
         configure(pct, lang)
         val problems = ArrayList<String>()
-        for (name in listOf("crop", "jump", "menu", "grid", "manual", "toolbar")) {
-            problems += checkOverlay(pct, lang, name)
+        val anchor = openAnchor()
+        try {
+            prepare()
+            for (name in listOf("crop", "jump", "menu", "grid", "manual", "toolbar")) {
+                problems += checkOverlay(pct, lang, name)
+            }
+        } finally {
+            runCatching { finish(anchor) }
         }
         if (problems.isNotEmpty()) failWith("浮层组", pct, lang, problems)
     }
@@ -257,41 +294,52 @@ class UiFitTest {
             .putExtra("seriesId", seriesId)
             .putExtra("startIndex", 0)
         val problems = ArrayList<String>()
-        ActivityScenario.launch<ReaderActivity>(intent).use { sc ->
-            waitFor("阅读器未完成加载（浮层 $name）") {
-                var ok = false
-                sc.onActivity { ok = pageLoaded(it) }
-                ok
-            }
-            var dlg: Dialog? = null
-            sc.onActivity { act ->
-                assertLocale(act, lang)
-                dlg = act.fitOpenOverlay(name)
-            }
-            Thread.sleep(1400)
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val act = open<ReaderActivity>(intent)
+        try {
+            waitFor("阅读器未完成加载（浮层 $name）") { onMain { pageLoaded(act) } }
 
-            val dialog = dlg
-            sc.onActivity { act ->
+            val localeProblem = onMain {
+                val actual = act.resources.configuration.locales[0].language
+                if (actual != lang) {
+                    "语言未生效：期望 $lang，实际 $actual（AppCompat 语言切换失败会让本轮判据失去意义）"
+                } else {
+                    null
+                }
+            }
+            if (localeProblem != null) problems += localeProblem
+
+            val dialog = onMain { act.fitOpenOverlay(name) }
+            Thread.sleep(1400)
+            ins.waitForIdleSync()
+
+            onMainVoid {
                 val target = dialog?.window?.decorView ?: act.window.decorView
                 val local = ArrayList<String>()
                 walk(target, null, act, "overlay:$name", local)
                 if (dialog != null) {
                     val loc = IntArray(2)
                     dialog.window!!.decorView.getLocationOnScreen(loc)
-                    val dm = act.resources.displayMetrics
+                    // 墨水屏（EPD106A / 758x1024）上 displayMetrics.heightPixels 只有 960：
+                    // 厂商把底部 64px 导航条从「可用区」里扣掉了，而对话框窗口铺的是整块
+                    // 1024 的面板。拿 960 当边界会把全屏浮层误判成越界，所以必须用
+                    // getRealSize()（真实面板尺寸）做判据。
+                    val real = Point()
+                    @Suppress("DEPRECATION")
+                    act.windowManager.defaultDisplay.getRealSize(real)
                     val bottom = loc[1] + dialog.window!!.decorView.height
-                    if (loc[1] < 0 || bottom > dm.heightPixels + 1) {
+                    if (loc[1] < 0 || bottom > real.y + 1) {
                         local.add(
-                            "对话框超出屏幕：top=${loc[1]} bottom=$bottom 屏幕高=${dm.heightPixels}"
+                            "对话框超出屏幕：top=${loc[1]} bottom=$bottom 屏幕高=${real.y}"
                         )
                     }
                 }
                 problems += local
             }
-            if (problems.isNotEmpty()) {
-                shot("overlay_${name}", pct, lang, subdir = "diag")
-            }
+        } finally {
+            finish(act)
+        }
+        if (problems.isNotEmpty()) {
+            shot("overlay_${name}", pct, lang, subdir = "diag")
         }
         return problems
     }
@@ -306,30 +354,50 @@ class UiFitTest {
         settleMs: Long,
         ready: (Activity) -> Boolean
     ): List<String> {
-        val problems = ArrayList<String>()
-        ActivityScenario.launch<A>(intent).use { sc ->
-            waitFor("$screen 未完成布局") {
-                var ok = false
-                sc.onActivity { act ->
-                    val d = act.window.decorView
-                    ok = d.width > 0 && d.height > 0 && ready(act)
-                }
-                ok
-            }
-            Thread.sleep(settleMs)
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val act = open<A>(intent)
+        try {
+            return measure(act, screen, pct, lang, settleMs, ready)
+        } finally {
+            finish(act)
+        }
+    }
 
-            sc.onActivity { act ->
-                assertLocale(act, lang)
-                val local = ArrayList<String>()
-                walk(act.window.decorView, null, act, screen, local)
-                problems += local.map { "$screen: $it" }
-            }
-            if (problems.isNotEmpty()) {
-                shot(screen, pct, lang, subdir = "diag")
+    /** 对已经在前台的活动做断言并截图（锚点复用同一条链路）。 */
+    private fun measure(
+        act: Activity,
+        screen: String,
+        pct: Int,
+        lang: String,
+        settleMs: Long,
+        ready: (Activity) -> Boolean
+    ): List<String> {
+        val problems = ArrayList<String>()
+        waitFor("$screen 未完成布局") {
+            val d = onMain { act.window.decorView }
+            d.width > 0 && d.height > 0 && onMain { ready(act) }
+        }
+        Thread.sleep(settleMs)
+        ins.waitForIdleSync()
+
+        val localeProblem = onMain {
+            val actual = act.resources.configuration.locales[0].language
+            if (actual != lang) {
+                "语言未生效：期望 $lang，实际 $actual（AppCompat 语言切换失败会让本轮判据失去意义）"
             } else {
-                shot(screen, pct, lang)
+                null
             }
+        }
+        if (localeProblem != null) problems += "$screen: $localeProblem"
+
+        onMainVoid {
+            val local = ArrayList<String>()
+            walk(act.window.decorView, null, act, screen, local)
+            problems += local.map { "$screen: $it" }
+        }
+        if (problems.isNotEmpty()) {
+            shot(screen, pct, lang, subdir = "diag")
+        } else {
+            shot(screen, pct, lang)
         }
         return problems
     }
@@ -422,20 +490,92 @@ class UiFitTest {
 
     // ------------------------------------------------------------------ 环境
 
+    private val ins get() = InstrumentationRegistry.getInstrumentation()
+
+    /**
+     * 跑一条 shell 命令并**读到 EOF**。
+     *
+     * 这里必须把输出读干净：只 `close()` 会提前关掉管道，子进程吃到 SIGPIPE，
+     * `pm grant` 半路被杀——权限看起来「执行过」，实际没授上，`canWrite()` 仍然 false。
+     * 2026-12-12 的首轮真机门禁就是栽在这个 12 例全红上。
+     */
+    private fun shell(cmd: String): String {
+        val pfd = ins.uiAutomation.executeShellCommand(cmd)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).use {
+            it.readBytes().toString(Charsets.UTF_8)
+        }
+    }
+
+    /** 授运行时权限：shell `pm grant` 优先，`UiAutomation` 兜底，最后校验真实生效。 */
+    private fun grantOrFail(perm: String) {
+        val pkg = ctx.packageName
+        if (ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) return
+        val out = runCatching { shell("pm grant $pkg $perm") }.getOrDefault("")
+        if (ctx.checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            runCatching { ins.uiAutomation.grantRuntimePermission(pkg, perm) }
+        }
+        if (ctx.checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            throw AssertionError(
+                "无法授予 $perm（pm grant 输出：${out.trim()}）。" +
+                    "先执行 adb shell pm grant $pkg $perm 再跑门禁。"
+            )
+        }
+    }
+
+    /**
+     * 启动活动并等到窗口测量完成。
+     *
+     * 不用 `ActivityScenario`：它关闭活动时会在 test APK 里拉起
+     * `InstrumentationActivityInvoker$EmptyActivity`（独立进程），我们的任务被顶到
+     * 后台，墨水屏的厂商清理器随即 freeze + kill 整个进程。`startActivitySync`
+     * 走的是本应用自己的任务栈，活动之间只换栈顶，锚点始终在下面。
+     */
+    private fun <A : Activity> open(intent: Intent): A {
+        @Suppress("UNCHECKED_CAST")
+        val act = ins.startActivitySync(intent) as A
+        waitFor("${act.javaClass.simpleName} 未拿到窗口") {
+            onMain {
+                val d = act.window?.decorView
+                d != null && d.width > 0 && d.height > 0
+            }
+        }
+        ins.waitForIdleSync()
+        return act
+    }
+
+    private fun openAnchor(): Activity = open(Intent(ctx, PermissionGuideActivity::class.java))
+
+    private fun finish(act: Activity) {
+        onMainVoid { if (!act.isFinishing) act.finish() }
+        // 让锚点回到前台再继续，别给系统留「没有前台 Activity」的空档
+        ins.waitForIdleSync()
+    }
+
+    private fun <T> onMain(block: () -> T): T {
+        var result: T? = null
+        var failure: Throwable? = null
+        ins.runOnMainSync {
+            try {
+                result = block()
+            } catch (t: Throwable) {
+                failure = t
+            }
+        }
+        failure?.let { throw it }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+
+    private fun onMainVoid(block: () -> Unit) {
+        onMain { block() }
+    }
+
     private fun configure(pct: Int, lang: String) {
         Prefs.setUiScalePct(ctx, pct)
         UiScale.invalidate()
         val tag = if (lang == "ja") "ja" else "zh-CN"
         AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
         UiScale.invalidate()
-    }
-
-    private fun assertLocale(act: Activity, lang: String) {
-        val actual = act.resources.configuration.locales[0].language
-        assertTrue(
-            "语言未生效：期望 $lang，实际 $actual（AppCompat 语言切换失败会让本轮判据失去意义）",
-            actual == lang
-        )
     }
 
     private fun hasLoadedList(act: Activity): Boolean {
