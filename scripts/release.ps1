@@ -257,7 +257,18 @@ $body += "`n`n---`n`n**SHA-256**: ``$apkSha256``"
 Write-Step "创建标签 $tag 并发布"
 
 # gh CLI 未安装，走 REST API；token 取自 git credential（gho_ 前缀）
-$creds = ("protocol=https`nhost=github.com`n`n" | git credential fill)
+# 注意：PS 5.1 把字符串管道喂给原生 git 时会丢协议行（`chcp 65001` 下必现），
+# git 直接报 "refusing to work with credential missing protocol field"。
+# 2026-12-12 发 v1.5.1 就栽在这里，改成「临时文件 + cmd 重定向」，绕开 PowerShell 管道编码。
+$tmpIn = Join-Path ([IO.Path]::GetTempPath()) ("moyue-cred-" + [guid]::NewGuid().ToString("N") + ".in")
+$tmpOut = [IO.Path]::ChangeExtension($tmpIn, ".out")
+try {
+    [IO.File]::WriteAllText($tmpIn, "protocol=https`nhost=github.com`n`n", (New-Object System.Text.UTF8Encoding($false)))
+    $null = cmd /c "git credential fill < `"$tmpIn`" > `"$tmpOut`" 2>&1"
+    $creds = if (Test-Path -LiteralPath $tmpOut) { Get-Content -LiteralPath $tmpOut } else { @() }
+} finally {
+    Remove-Item -LiteralPath $tmpIn, $tmpOut -Force -ErrorAction SilentlyContinue
+}
 $token = ($creds | Where-Object { $_ -match "^password=" }) -replace "^password=", ""
 $token = "$token".Trim()
 if ([string]::IsNullOrWhiteSpace($token)) { throw "无法从 git credential 取得 GitHub token（需要 github.com 的 HTTPS 凭据）" }
